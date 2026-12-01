@@ -114,6 +114,12 @@ var KFWeapon TempItem[2], TempRestore[2];
 var int TempSlot[2];
 var float TempDrawnAt[2], TempReleasedAt[2];
 var byte bTempThrown[2];
+// After a pocket item is let go: whether its firing was ended, and the real
+// time by which the heal under way at the release has landed.
+var byte bTempStopped[2];
+var float TempPaidBy[2];
+// The longest a let-go item stays in the hand when nothing is being paid.
+var float TempReturnWait;
 // Hold grip: a pocket item goes back once its grip, seen held, opens.
 var KFWeapon GripWatched[2];
 var byte bGripSeen[2];
@@ -1394,6 +1400,7 @@ function BeginReturn(int Hand, bool bThrown)
 {
     TempReleasedAt[Hand] = Now();
     bTempThrown[Hand] = byte(bThrown);
+    bTempStopped[Hand] = 0;
 }
 
 function ForgetTemp(int Hand)
@@ -1421,10 +1428,38 @@ function PutBack(int Hand)
     if (!RestoreGun(Hand, Previous)) Inventory.ReleaseHand(Hand);
 }
 
+// Real seconds until the heal under way lands: stock pays it from a game-time
+// firing timer (QuickHealFireTimer in a quick heal, RefireCheckTimer at the
+// end of an ordinary heal), so Zed Time stretches it.
+function float HealPaymentLeft(KFWeapon W)
+{
+    local float Left, Rate;
+    if (W.IsTimerActive('QuickHealFireTimer')) Left = W.GetRemainingTimeForTimer('QuickHealFireTimer');
+    else if (W.GetStateName() == 'WeaponHealing' && W.IsTimerActive('RefireCheckTimer'))
+        Left = W.GetRemainingTimeForTimer('RefireCheckTimer');
+    else return 0;
+    Rate = FMax(Bridge.WorldInfo.TimeDilation * W.CustomTimeDilation, 0.05);
+    return FMin(Left / Rate, 3.0) + 0.1;
+}
+
+// Whether a let-go pocket item can leave the hand now. Idle or sprinting it
+// goes at once; a heal under way at the release is paid first, but a refire
+// after it is not waited for; anything else (a slash) gets TempReturnWait.
+function bool TempReady(int Hand, KFWeapon W)
+{
+    local name StateName;
+    StateName = W.GetStateName();
+    if (StateName == 'Active' || StateName == 'WeaponSprinting') return true;
+    if (StateName == 'WeaponHealing' || StateName == 'WeaponQuickHeal')
+        return Now() >= TempPaidBy[Hand]
+            || !(W.IsTimerActive('QuickHealFireTimer') || W.IsTimerActive('RefireCheckTimer'));
+    return Now() - TempReleasedAt[Hand] >= TempReturnWait || !W.IsTimerActive('RefireCheckTimer');
+}
+
 function UpdateTemp(int Hand)
 {
     local KFWeapon W;
-    local bool bTimer;
+    local byte Mode;
     W = TempItem[Hand];
     if (W == None) return;
     if (!HoldsTemp(Hand))
@@ -1434,9 +1469,21 @@ function UpdateTemp(int Hand)
         return;
     }
     if (TempReleasedAt[Hand] < 0) return;
+    if (bTempStopped[Hand] == 0)
+    {
+        // Letting go ends firing: what is under way still lands, nothing
+        // refires after it (a held heal refired and kept the syringe bound).
+        bTempStopped[Hand] = 1;
+        for (Mode = 0; Mode < 3; ++Mode) if (W.PendingFire(Mode)) W.StopFire(Mode);
+        TempPaidBy[Hand] = Now() + HealPaymentLeft(W);
+    }
     // Let a heal or a slash already under way land before the item goes away.
-    bTimer = W.IsTimerActive('RefireCheckTimer') || W.IsTimerActive('QuickHealFireTimer');
-    if (class'VRSyringePouch'.static.ReturnReady(W.GetStateName(), bTimer, Now() - TempReleasedAt[Hand])) PutBack(Hand);
+    if (TempReady(Hand, W))
+    {
+        `log("KF2VR holsters: pocket item back" @ W.Class.Name @ "state=" $ W.GetStateName()
+            @ "after" @ (Now() - TempReleasedAt[Hand]) $ "s",,'KF2VR');
+        PutBack(Hand);
+    }
 }
 
 // The gun put away for a grenade comes back once the grenade has left the hand.
@@ -1536,6 +1583,7 @@ defaultproperties
     ItemSlotRadius=11.0
     HoverGrace=0.3
     ReturnDelay=3.0
+    TempReturnWait=0.5
     ForearmSnapRadius=18.0
     PouchCentreSnap=4.0
     // The VR menu's red (VRHandSelector.Red 188,38,34) first.
