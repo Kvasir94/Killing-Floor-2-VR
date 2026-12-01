@@ -940,14 +940,18 @@ simulated function PlaceWeapon()
     ActiveWeapon.SetHidden(false);
     ActiveWeapon.MySkelMesh.SetHidden(false);
     HandFillLight.SetEnabled(true);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PRESENTER);
     RefreshGripIdentity();
     EnsurePhysicalCombat();
     if (class'VRShellEjectSpace'.static.Template(ActiveWeapon) != WorldShellSystem)
         WorldShellSystem = class'VRShellEjectSpace'.static.UseWorldSpace(ActiveWeapon);
     if (RootBridge.HandInventory != None && RootBridge.HandInventory.Input != None
         && RootBridge.HandInventory.Input.Bow != None) RootBridge.HandInventory.Input.Bow.Prepare(self);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PRESENTER);
     Super.PlaceWeapon();
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PRESENTER);
     RefreshSupportAnchorReference();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PRESENTER);
 }
 
 // Physical hinge controls are applied after ordinary weapon placement. Refresh

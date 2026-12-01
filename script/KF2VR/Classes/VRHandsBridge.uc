@@ -199,6 +199,8 @@ var vector HudStatusSize, HudLeftAmmoSize, HudRightAmmoSize, HudAlertSize;
 var VRSpatialHUD SpatialHUD;
 var VRMagazineAuthority MagazineAuthority;
 var bool bSpatialHUDInitFailed;
+// Test-build profiler: set while the root bridge runs its own Tick body.
+var transient bool bPerfInTick;
 var int NativeGripActiveMask, NativeTriggerActiveMask, NativeButtonActiveMask;
 var int ArmedButtons;
 var int LatchedXAction;
@@ -1226,6 +1228,25 @@ function FinishInventoryFocus()
 
 simulated event Tick(float DeltaTime)
 {
+    if (RootBridge == None && PC != None && IsLocalVRContext())
+        class'VRPerfProbe'.static.Frame(WorldInfo, DeltaTime, PerfHeldItem(0), PerfHeldItem(1));
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TICK);
+    bPerfInTick = true;
+    TickHands(DeltaTime);
+    bPerfInTick = false;
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TICK);
+}
+
+simulated function KFWeapon PerfHeldItem(int Hand)
+{
+    local VRWeaponRuntime R;
+    if (HandInventory == None || HandInventory.Registry == None) return Hands[Hand].Item;
+    R = HandInventory.Registry.GetPrimary(Hand);
+    return R != None ? R.Item : None;
+}
+
+simulated function TickHands(float DeltaTime)
+{
     if (Training != None) Training.Update(DeltaTime);
     if (PendingArmLoss.Length > 0) PlayPendingArmLoss();
     if (!IsLocalVRContext() || PC == None || PC.Pawn == None)
@@ -1269,7 +1290,10 @@ simulated event Tick(float DeltaTime)
         HandFillLight.SetEnabled(false); HideWeaponLaser(); return;
     }
     // Intercepted before its script body, also used to register this instance.
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.NATIVEHANDS);
     NativeHandsUpdate();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.NATIVEHANDS);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TICKPRE);
     NativeWorldDropUpdate();
     if (RootBridge == None) ReconcileCycleEjections();
     // Native session panels do not set the stock GFx menu flags. Refresh their
@@ -1286,6 +1310,7 @@ simulated event Tick(float DeltaTime)
         HitHaptics.Update(self);
     }
     HandFillLight.SetEnabled(NativeValidMask != 0);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TICKPRE);
     if (!bNativeEnabled)
     {
         ReleaseControls(); if (InventoryFocus != None) InventoryFocus.Shutdown(); HideWeaponLaser();
@@ -1294,6 +1319,7 @@ simulated event Tick(float DeltaTime)
         return;
     }
     ApplyLocalBindings();
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.FOCUS);
     if (InventoryFocus == None)
     {
         InventoryFocus = new(self) class'VRInventoryFocus';
@@ -1306,6 +1332,7 @@ simulated event Tick(float DeltaTime)
     if (FreeHandPose == None) FreeHandPose = new(self) class'VRFreeHandPose';
     FreeHandPose.Advance(self, DeltaTime);
     InitializeFreeHands();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.FOCUS);
     if (bIndependentHands)
     {
         if (HandInventory != None && HandInventory.bShuttingDown) HandInventory = None;
@@ -1317,7 +1344,9 @@ simulated event Tick(float DeltaTime)
         }
         if (HandInventory != None)
         {
+            class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV);
             HandInventory.Update(DeltaTime);
+            class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV);
             if (bAlignmentMarkers) DrawAlignmentMarkers();
         }
     }
@@ -3650,7 +3679,9 @@ simulated function UpdateSpatialHUD()
 {
     HudWeaponMask = int(GetHUDWeapon(0) != None) | (int(GetHUDWeapon(1) != None) << 1);
     if (SpatialHUD == None) return;
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD);
     SpatialHUD.UpdateDisplay();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD);
 }
 
 // Called only after native pose fields are published. Ordinary script Tick
@@ -4865,7 +4896,9 @@ simulated function PlaceWeapon()
         NativeKeepWorldDepth = int(NativeDepthSupported != 0);
     if (RootBridge == None && HandInventory != None)
     {
+        if (!bPerfInTick) class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.LATEPLACE);
         HandInventory.PlaceAll();
+        if (!bPerfInTick) class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.LATEPLACE);
         return;
     }
     if (Human == None) return;
@@ -4889,8 +4922,10 @@ simulated function PlaceWeapon()
     UpdateReverseGrip(W);
     BoreQ = QuatFromRotator(WeaponProfiles[ActiveProfile].BoreRotation);
     if (WeaponProfiles[ActiveProfile].bPhysicalMelee) ItemRecoil = rot(0,0,0);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_MOTION);
     EnforceWeaponMotion(W);
     if (ReloadMeshPresentation != None) ReloadMeshPresentation.Update(self, W);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_MOTION);
     M = W.MySkelMesh;
     if (M == None || Arms == None || (NativeValidMask & (1 << WeaponHand)) == 0)
     {
@@ -4913,12 +4948,14 @@ simulated function PlaceWeapon()
     }
     // FOV=0 gives the stock forward-lit weapon exactly the world's projection.
     // Native retains world depth for that pass, so nearby geometry occludes it.
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_RENDER);
     if (W.IsA('KFWeap_FlameBase') && FlameRendering != None) FlameRendering.Capture(W);
     if (M14Laser != None) M14Laser.Capture(W);
     if (M.FOV != 0) W.SetFOV(0);
     UpdateWorldRendering(W);
     if (M14Laser != None) M14Laser.Update(self);
     class'VRFlamePresentation'.static.Update(self, W);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_RENDER);
     // SetPosition changes the actor before deferred component transforms run.
     // Read bones against that new transform, never a previous frame's matrix.
     M.ForceUpdate(true);
@@ -5255,6 +5292,7 @@ simulated function PlaceWeapon()
     // The hand component's actor follows the torso; targets come from the
     // original grip. The support target follows its animated gun part rather
     // than inheriting reload's untracked arm choreography.
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_LIGHT);
     SetLocation(Human.Location + vect(0,0,1) * Human.BaseEyeHeight);
     SetRotation(BodyRotation);
     // Keep the fill around the held receiver instead of lighting a large
@@ -5263,6 +5301,8 @@ simulated function PlaceWeapon()
     HandFillLight.SetTranslation((Hands[WeaponHand].Position + vect(0,0,15) - Location) << Rotation);
     HandFillLight.ForceUpdate(true);
     UpdatePrimarySlide(W, WorldInfo.DeltaSeconds / FMax(WorldInfo.TimeDilation, 0.01));
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_LIGHT);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_HANDS);
     for (I = 0; I < 2; ++I)
     {
         // Another presenter or the root neutral rig owns the other hand.
@@ -5318,6 +5358,8 @@ simulated function PlaceWeapon()
             WristIK[I].BoneRotation = QuatToRotator(HandQ);
         }
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_HANDS);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_FORCE);
     // A just-detached support hand must evaluate its new controller target
     // before becoming visible; transform updates alone retain its old bones.
     if (bFreeHandPoseNeedsUpdate)
@@ -5329,6 +5371,8 @@ simulated function PlaceWeapon()
     // Refresh attachments through their parent, never ForceUpdate a child
     // attached to a bone (that API requires direct actor ownership).
     M.ForceUpdate(true);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_FORCE);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_TAIL);
     // Wrist equipment samples the bound hand only after this frame's grip
     // creation/attachment refresh. Its bore, particles and shot share that
     // current frame rather than last frame's hand or the hidden neutral rig.
@@ -5352,6 +5396,7 @@ simulated function PlaceWeapon()
         FireLocation = HitPos + HitNormal * 2;
     if (AF2011Barrels != None && !AF2011Barrels.Update(self, FireLocation))
     {
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_TAIL);
         NativeWeaponReady = 0;
         NativeControlsEnabled = 0;
         ReleaseControls();
@@ -5370,7 +5415,9 @@ simulated function PlaceWeapon()
     Hands[WeaponHand].FirePosition = FireLocation;
     Hands[WeaponHand].FireRotation = FireRotation;
     if (Ripcord != None) Ripcord.Update(WeaponHand);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PW_LASER);
     UpdateWeaponLaser(W);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_LASER);
     if (M14Scope != None) M14Scope.Update();
     if (VRTrackedPresentation(W) != None) VRTrackedPresentation(W).UpdateTrackedPresentation(self);
     if (VRWeaponPresenter(self) != None) VRWeaponPresenter(self).MarkCarryVisual();
@@ -5378,6 +5425,7 @@ simulated function PlaceWeapon()
         `log("KF2VR_HANDS placed count=" $ PoseCount @ "weapon=" $ W.Class @ "aim=" $ FireRotation
             @ "root=" $ Target @ "hand=" $ Hands[WeaponHand].Position @ "support=" $ Hands[SupportHand].SupportOwner
             @ "rootError=" $ PlacedRootError @ "muzzleDistance=" $ PlacedMuzzleDistance @ "fire=" $ FireLocation);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PW_TAIL);
 }
 
 // Independent wrist equipment keeps the existing exact-item ownership and
@@ -5515,8 +5563,12 @@ simulated function UpdateWorldRendering(KFWeapon W)
                 `log("KF2VR_HANDS other-hand-rehidden weapon=" $ W.Class @ "hand=" $ I @ "bone=" $ AttachedHandBones[I]);
             }
         }
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HANDFOV);
         UseWorldRendering(AttachedHands[I]);
-        AttachedHands[I].SetFOV(0);
+        // UseWorldRendering already zeroed a nonzero FOV. The unconditional
+        // call ran on every placement (several per frame per bound hand).
+        if (class'VRPerfProbe'.default.bLegacyHandFOV) AttachedHands[I].SetFOV(0);
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HANDFOV);
         if (!AttachedHands[I].LightingChannels.Dynamic || AttachedHands[I].LightingChannels.Indoor != Channels.Indoor
             || AttachedHands[I].LightingChannels.Outdoor != Channels.Outdoor) AttachedHands[I].SetLightingChannels(Channels);
     }

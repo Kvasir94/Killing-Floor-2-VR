@@ -724,6 +724,7 @@ function Update(float DeltaTime)
     LastInputTime = Now;
     if (!ContextValid()) { Cancel(); return; }
     if (++InputSample == MaxInt) InputSample = 1;
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.IN_EARLY);
     UpdateSelection(InputDelta);
     NativeFocusRequested = int(IsSelectorOpen(0) || IsSelectorOpen(1));
     PhysicalCrouch.Update(Bridge, InputDelta);
@@ -736,7 +737,10 @@ function Update(float DeltaTime)
     Deployables.Update(InputDelta);
     // Ahead of the hands: a reload that takes the off hand this frame must own
     // it before UpdateHand reads its trigger as a use press.
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.IN_EARLY);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.IN_RELOADS);
     Reloads.Update(InputDelta);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.IN_RELOADS);
     // A reload this update completed notifies the authority before the shots below.
     if (Reloads != None) Reloads.WatchReloadEnds();
     UpdateStockPairedReloads();
@@ -761,13 +765,17 @@ function Update(float DeltaTime)
         }
     }
     // Selector gestures follow real time, including during KF2 Zed Time.
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.IN_HANDS);
     for (Hand = 0; Hand < 2; ++Hand) UpdateHand(Hand, InputDelta);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.IN_HANDS);
     UpdateEmptyInteraction();
     if (Pouch != None) Pouch.Update(InputDelta);
     Welding.Update(InputDelta);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.IN_SELECTORS);
     EnsureSelectors();
     PlaceSelectors();
     Bridge.CalibrationPanel.Update();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.IN_SELECTORS);
 }
 
 function UpdateSupportCarry()
