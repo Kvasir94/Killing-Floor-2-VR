@@ -219,8 +219,12 @@ simulated function HideWatchLamps()
 
 simulated function RenderDisplay(Canvas C)
 {
+    local bool bRendered;
     if (DisplayOwner == None || C == None) return;
-    if (!DisplayOwner.RenderPanel(PanelIndex, C))
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_RENDER);
+    bRendered = DisplayOwner.RenderPanel(PanelIndex, C);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_RENDER);
+    if (!bRendered)
     {
         // A cleared startup target is not a completed replacement. Retry when
         // initialization/value sampling has supplied actual content.

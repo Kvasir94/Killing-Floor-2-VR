@@ -5,7 +5,7 @@
 // [KF2VR.VRPerfProbe] bDisabled=true in KFGame.ini turns it off.
 class VRPerfProbe extends Object config(Game);
 
-const NUM = 32;
+const NUM = 40;
 const TICK = 0;
 const NATIVEHANDS = 1;
 const TICKPRE = 2;
@@ -38,6 +38,11 @@ const SESSION = 28;
 const PRESENTER = 29;
 const HANDFOV = 30;
 const PA_FREE = 31;
+const HUD_RENDER = 32;
+// 33-39 are reserved for probes in code outside origin/main.
+const TEXT_T = 33;
+const BODYSLOTS = 34;
+const IN_BRANCH = 35;
 
 var config bool bDisabled;
 // A/B switch for the bound-hand SetFOV(0) that ran on every placement.
@@ -187,4 +192,12 @@ defaultproperties
     Names(29)="Presenter.Extra"
     Names(30)="PW.HandFOV"
     Names(31)="PlaceAll.FreeHands"
+    Names(32)="HUDPanel.Render"
+    Names(33)="VRText.T"
+    Names(34)="BodySlots"
+    Names(35)="Input.BranchMarks"
+    Names(36)="Spare36"
+    Names(37)="Spare37"
+    Names(38)="Spare38"
+    Names(39)="Spare39"
 }
