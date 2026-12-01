@@ -30,6 +30,10 @@ const POUCH_RIGHT = 9;
 const ANCHOR_BODY = 0;
 const ANCHOR_LEFT_FOREARM = 1;
 const ANCHOR_RIGHT_FOREARM = 2;
+// Inventory snapshot masks: one bit per slot, plus a stock dual split into
+// its VR pair members.
+const SNAP_SLOTS = 63;
+const SNAP_PAIRED = 1073741824;
 
 struct SlotVisual
 {
@@ -38,6 +42,11 @@ struct SlotVisual
     var int Skin;
     var vector Root;
     var quat RootQ;
+    // The pose last given, so an unchanged one is not pushed again.
+    var vector LastAt;
+    var rotator LastRot;
+    var float LastScale;
+    var bool bShown;
 };
 
 var VRHandInventory Inventory;
@@ -115,6 +124,23 @@ var float ReturnDelay;
 // grenade, so it can be handed back afterwards (bHolsterRestoreGun).
 var KFWeapon PendingRestore[2];
 var float PendingRestoreUntil[2];
+
+// Inventory snapshot (UpdateSnapshot).
+var array<KFWeapon> SnapItems;
+var array<int> SnapMasks;
+var InventoryManager SnapManager;
+var VRWeaponPair SnapPending;
+var float SnapBuiltAt, ReassignedAt, SnapInterval, SnapLogAt;
+var bool bSnapDirty, bReassign;
+var int SnapRebuilds, SnapReassigns;
+// The slots the held item of each hand takes, for the hover test.
+var int HoverMask[2];
+// The ring pose and colour last given (ShowRing).
+var vector RingAt[2];
+var rotator RingRot[2];
+var float RingScale[2], RingLight[2];
+var int RingTint[2];
+var byte bRingShown[2];
 var KFWeapon GrenadeRestore[2];
 var byte bSawGrenade[2];
 var float GrenadeRestoreUntil[2];
@@ -126,6 +152,9 @@ function Initialize(VRHandInventory OwnerInventory)
     Torso = Bridge.BodyYaw();
     for (H = 0; H < 2; ++H) { Hover[H] = -1; RecentHover[H] = -1; TempSlot[H] = -1; }
     PlacingSlot = -1;
+    for (H = 0; H < 2; ++H) { RingTint[H] = -1; RingLight[H] = -1; }
+    SnapBuiltAt = -1000; ReassignedAt = -1000; SnapLogAt = Now();
+    bSnapDirty = true;
     bInitialized = true;
     // What the profile gave this session, so a placement that seems lost on
     // restart can be told apart from one never saved.
@@ -189,22 +218,121 @@ function bool PairActive(KFWeapon Dual)
 function bool IsKnife(KFWeapon W) { return W != None && W.IsA('KFWeap_Edged_Knife'); }
 function bool IsSyringe(KFWeapon W) { return W != None && W.IsA('KFWeap_Healer_Syringe'); }
 
-function bool Compatible(int Slot, KFWeapon W)
+// ---------------------------------------------------------------- inventory snapshot
+
+// The rig runs every frame, and scanning the inventory per slot, per hand
+// and per candidate (each scan itself rescanning ownership, the profile table
+// and the pair list) cost tens of thousands of script steps a frame. The
+// owned weapons and the slots each takes are kept here instead, rebuilt when
+// the inventory chain or a pair conversion changes (at most every
+// SnapInterval); ownership itself is still checked live on every query.
+function InventoryManager LiveManager()
+{
+    return (Bridge.Human != None && !Bridge.Human.bDeleteMe) ? Bridge.Human.InvManager : None;
+}
+
+function bool InventoryChanged()
+{
+    local Inventory Inv;
+    local KFWeapon W;
+    local InventoryManager M;
+    local int N, Guard;
+    M = LiveManager();
+    if (M != SnapManager || Inventory.PendingPairConversion != SnapPending) return true;
+    if (M == None) return SnapItems.Length != 0;
+    for (Inv = M.InventoryChain; Inv != None && Guard < 512; Inv = Inv.Inventory)
+    {
+        ++Guard;
+        W = KFWeapon(Inv);
+        if (W == None) continue;
+        if (N >= SnapItems.Length || SnapItems[N] != W) return true;
+        ++N;
+    }
+    return N != SnapItems.Length;
+}
+
+// Which slots take W (bit per slot), ownership aside; SNAP_PAIRED marks a
+// stock dual whose VR pair members are out.
+function int SlotMask(KFWeapon W)
 {
     local int Profile;
-    if (W == None || !Inventory.Registry.IsOwned(W)) return false;
-    if (Slot == SYRINGE_SLOT) return IsSyringe(W);
-    if (Slot == KNIFE_SLOT) return IsKnife(W);
-    if (IsSyringe(W) || IsKnife(W)) return false;
+    if (W == None) return 0;
+    if (IsSyringe(W)) return 1 << SYRINGE_SLOT;
+    if (IsKnife(W)) return 1 << KNIFE_SLOT;
     // The welder belongs to doors, not to a holster.
-    if (W.IsA('KFWeap_Welder')) return false;
+    if (W.IsA('KFWeap_Welder')) return 0;
     if (KFWeap_DualBase(W) != None)
-        return (Slot == 2 || Slot == 3) && W.Class != class'KFWeap_SMG_G18'
-            && class'VRSharedWeaponVisual'.static.Profile(DisplayClass(W)) >= 0 && !PairActive(W);
+    {
+        if (PairActive(W)) return SNAP_PAIRED;
+        if (W.Class != class'KFWeap_SMG_G18' && class'VRSharedWeaponVisual'.static.Profile(DisplayClass(W)) >= 0)
+            return (1 << 2) | (1 << 3);
+        return 0;
+    }
     Profile = Bridge.FindWeaponProfile(W);
-    if (Profile < 0 || Profile >= Bridge.WeaponProfiles.Length) return false;
-    if (Slot < 2) return Bridge.WeaponProfiles[Profile].bFirearm && !Bridge.WeaponProfiles[Profile].bOneHanded;
-    return Bridge.WeaponProfiles[Profile].bOneHanded;
+    if (Profile < 0 || Profile >= Bridge.WeaponProfiles.Length) return 0;
+    if (Bridge.WeaponProfiles[Profile].bOneHanded) return (1 << 2) | (1 << 3);
+    if (Bridge.WeaponProfiles[Profile].bFirearm) return (1 << 0) | (1 << 1);
+    return 0;
+}
+
+function RebuildSnapshot()
+{
+    local KFWeapon W;
+    local InventoryManager M;
+    SnapItems.Length = 0;
+    SnapMasks.Length = 0;
+    M = LiveManager();
+    SnapManager = M;
+    SnapPending = Inventory.PendingPairConversion;
+    if (M != None)
+        foreach M.InventoryActors(class'KFWeapon', W)
+        {
+            SnapItems.AddItem(W);
+            SnapMasks.AddItem(SlotMask(W));
+        }
+    SnapBuiltAt = Now();
+    bSnapDirty = false;
+    ++SnapRebuilds;
+}
+
+// Rebuilds the snapshot when the inventory changed, then (outside a freeze)
+// reassigns the slots; a few lines a while show how often that happens.
+function UpdateSnapshot()
+{
+    if (InventoryChanged()) bSnapDirty = true;
+    if (bSnapDirty && Now() - SnapBuiltAt >= SnapInterval) { RebuildSnapshot(); bReassign = true; }
+    if (bReassign && Now() - ReassignedAt >= SnapInterval) { Reassign(); ReassignedAt = Now(); bReassign = false; ++SnapReassigns; }
+    if (Now() - SnapLogAt >= 10.0)
+    {
+        if (SnapRebuilds > 0 || SnapReassigns > 0)
+            `log("KF2VR holsters: snapshot rebuilds=" $ SnapRebuilds @ "reassigns=" $ SnapReassigns
+                @ "in" @ int(Now() - SnapLogAt) $ "s weapons=" $ SnapItems.Length,,'KF2VR');
+        SnapRebuilds = 0; SnapReassigns = 0; SnapLogAt = Now();
+    }
+}
+
+// The live half of VRHeldInventory.IsOwned; chain membership is the snapshot's.
+function int OwnedIndex(KFWeapon W)
+{
+    local KFPawn_Human H;
+    H = Inventory.Registry.Human;
+    if (W == None || W.bDeleteMe || H == None || H.bDeleteMe || Inventory.Registry.PC == None
+        || Inventory.Registry.PC.Pawn != H || H.InvManager == None || W.Instigator != H
+        || W.InvManager != H.InvManager || W.InvManager != SnapManager) return -1;
+    return SnapItems.Find(W);
+}
+
+// The slots W takes now (bit per slot), or 0 when it is not owned.
+function int CompatibleMask(KFWeapon W)
+{
+    local int K;
+    K = OwnedIndex(W);
+    return K >= 0 ? (SnapMasks[K] & SNAP_SLOTS) : 0;
+}
+
+function bool Compatible(int Slot, KFWeapon W)
+{
+    return (CompatibleMask(W) & (1 << Slot)) != 0;
 }
 
 function int AssignedCount(KFWeapon W)
@@ -218,9 +346,9 @@ function int AssignedCount(KFWeapon W)
 // picked up) find their holster here without the wheel.
 function KFWeapon UnassignedFor(int Slot)
 {
-    local KFWeapon W;
-    foreach Bridge.Human.InvManager.InventoryActors(class'KFWeapon', W)
-        if (Compatible(Slot, W) && !IsAssigned(W)) return W;
+    local int K;
+    for (K = 0; K < SnapItems.Length; ++K)
+        if (Compatible(Slot, SnapItems[K]) && !IsAssigned(SnapItems[K])) return SnapItems[K];
     return None;
 }
 
@@ -237,10 +365,14 @@ function bool Stowed(KFWeapon W)
 {
     local VRWeaponRuntime R;
     local VRLocalWeaponDrops Drops;
-    local int I;
-    if (W == None || W.bDeleteMe || !Inventory.Registry.IsOwned(W)) return false;
-    if (KFWeap_DualBase(W) != None && PairActive(W)) return false;
-    R = Inventory.Registry.FindItem(W);
+    local int I, K;
+    K = OwnedIndex(W);
+    if (K < 0) return false;
+    if ((SnapMasks[K] & SNAP_PAIRED) != 0) return false;
+    // Registry.FindItem without its second ownership scan.
+    for (I = 0; I < Inventory.Registry.Items.Length; ++I)
+        if (Inventory.Registry.Items[I] != None && Inventory.Registry.Items[I].Item == W)
+        { R = Inventory.Registry.Items[I]; break; }
     if (R == None) return true;
     if (R.PrimaryHand >= 0 || R.SupportHand >= 0 || R.WorldDropped != 0) return false;
     Drops = Inventory.LocalDrops;
@@ -266,7 +398,7 @@ function bool SlotAnswers(int I, int H, VRWeaponRuntime R)
     // An empty hand only answers to a slot with something to draw, so an
     // empty holster neither buzzes nor swallows the squeeze.
     if (R == None) return Available(I);
-    return Compatible(I, R.Item);
+    return (HoverMask[H] & (1 << I)) != 0;
 }
 
 // ---------------------------------------------------------------- frames
@@ -529,11 +661,31 @@ function UpdateFitPanel()
 
 // ---------------------------------------------------------------- update
 
+// Which weapon hangs where: what no longer fits leaves, empty slots take
+// what has no slot yet. Runs only after an inventory change (UpdateSnapshot)
+// or a stow moved a gun between slots.
+function Reassign()
+{
+    local int I, K, N;
+    for (K = 0; K < SLOTS; ++K)
+    {
+        I = FillOrder[K];
+        if (Items[I] != None && !Compatible(I, Items[I])) Items[I] = None;
+        // A dual pistol on both hips gives the right one up to another pistol.
+        if (I == 3 && Items[I] != None && KFWeap_DualBase(Items[I]) != None && AssignedCount(Items[I]) > 1
+            && UnassignedFor(I) != None) Items[I] = None;
+        if (Items[I] == None) Items[I] = UnassignedFor(I);
+        // Nothing else for this hip: a dual pistol fills both.
+        if (Items[I] == None && (I == 2 || I == 3))
+            for (N = 0; N < SnapItems.Length; ++N)
+                if (Compatible(I, SnapItems[N]) && KFWeap_DualBase(SnapItems[N]) != None) { Items[I] = SnapItems[N]; break; }
+    }
+}
+
 function Update(float DeltaTime)
 {
-    local int I, K, H, OldHover;
+    local int I, H, OldHover;
     local float Distance, Nearest;
-    local KFWeapon W;
     local VRWeaponRuntime R;
     if (!bInitialized) return;
     UpdateReopen();
@@ -547,20 +699,8 @@ function Update(float DeltaTime)
     }
     // Pure function of the current head pose: no deadzone, no catch-up.
     Torso = Bridge.BodyYaw();
-    for (K = 0; K < SLOTS; ++K)
-    {
-        I = FillOrder[K];
-        if (Items[I] != None && !Compatible(I, Items[I])) Items[I] = None;
-        // A dual pistol on both hips gives the right one up to another pistol.
-        if (I == 3 && Items[I] != None && KFWeap_DualBase(Items[I]) != None && AssignedCount(Items[I]) > 1
-            && UnassignedFor(I) != None) Items[I] = None;
-        if (Items[I] == None) Items[I] = UnassignedFor(I);
-        // Nothing else for this hip: a dual pistol fills both.
-        if (Items[I] == None && (I == 2 || I == 3))
-            foreach Bridge.Human.InvManager.InventoryActors(class'KFWeapon', W)
-                if (Compatible(I, W) && KFWeap_DualBase(W) != None) { Items[I] = W; break; }
-        PlaceSlot(I);
-    }
+    UpdateSnapshot();
+    for (I = 0; I < SLOTS; ++I) PlaceSlot(I);
     if (Placing()) UpdatePlacement(DeltaTime);
     for (H = 0; H < 2; ++H)
     {
@@ -568,6 +708,7 @@ function Update(float DeltaTime)
         if ((Bridge.NativeValidMask & (1 << H)) == 0 || Inventory.Input.IsSelectorOpen(H) || Placing())
         { RecentHover[H] = -1; continue; }
         R = Inventory.Registry.GetPrimary(H);
+        HoverMask[H] = R != None ? CompatibleMask(R.Item) : 0;
         for (I = 0; I < SLOTS; ++I)
         {
             if (!SlotAnswers(I, H, R)) continue;
@@ -583,7 +724,8 @@ function Update(float DeltaTime)
         if (Hover[H] >= 0 && OldHover != Hover[H]) Inventory.Pulse(H);
     }
     for (H = 0; H < 2; ++H) { WatchItemGrip(H); UpdateTemp(H); UpdateGrenadeRestore(H); UpdateHoverRing(H); }
-    for (I = 0; I < SLOTS; ++I) UpdateSlotVisual(I);
+    // A forearm slot's model is posed in PlaceLate, after this frame's hands.
+    for (I = 0; I < SLOTS; ++I) if (Anchor(I) == ANCHOR_BODY) UpdateSlotVisual(I);
     if (Placing()) UpdatePlaceVisuals();
     if (Placing()) UpdatePouchPreview(); else HidePouchPreview();
     UpdateFitPanel();
@@ -616,7 +758,8 @@ function float MeshScale(KFWeapon W)
 
 function HideVisual(out SlotVisual V)
 {
-    if (V.Mesh != None) V.Mesh.SetHidden(true);
+    if (V.Mesh != None && V.bShown) V.Mesh.SetHidden(true);
+    V.bShown = false;
 }
 
 function DropVisual(out SlotVisual V)
@@ -625,6 +768,7 @@ function DropVisual(out SlotVisual V)
     if (Bridge != None) Bridge.DetachComponent(V.Mesh);
     V.Mesh = None;
     V.Cls = None;
+    V.bShown = false;
 }
 
 function bool EnsureVisual(out SlotVisual V, class<KFWeapon> C, int Skin)
@@ -670,6 +814,8 @@ function PoseVisual(out SlotVisual V, class<KFWeapon> C, int Skin, float BaseSca
     local int P;
     local float Scale;
     local quat Q;
+    local rotator Rot;
+    local vector Origin;
     if (C == None || !EnsureVisual(V, C, Skin)) { HideVisual(V); return; }
     P = class'VRSharedWeaponVisual'.static.Profile(C);
     if (P < 0) { HideVisual(V); return; }
@@ -679,15 +825,20 @@ function PoseVisual(out SlotVisual V, class<KFWeapon> C, int Skin, float BaseSca
     Q = QuatProduct(QuatProduct(Frame, QuatInvert(QuatFromRotator(Bridge.WeaponProfiles[P].BoreRotation))),
         QuatInvert(V.RootQ));
     Scale = BaseScale * Size;
-    V.Mesh.SetScale(Scale);
-    V.Mesh.SetRotation(QuatToRotator(Q));
+    Rot = QuatToRotator(Q);
     // VisualShift is authored in the body frame for the default carry; keep
     // it in the gun's own frame so a hand-placed angle carries it along.
-    V.Mesh.SetTranslation(At
-        + QuatRotateVector(Frame, QuatRotateVector(QuatInvert(DefaultFrame(I)), VisualShift[I] * Size))
-        - QuatRotateVector(Q, V.Root * Scale));
-    V.Mesh.SetHidden(false);
+    Origin = At + QuatRotateVector(Frame, QuatRotateVector(QuatInvert(DefaultFrame(I)), VisualShift[I] * Size))
+        - QuatRotateVector(Q, V.Root * Scale);
+    // PlaceAll runs several times a frame: an unchanged pose is not pushed
+    // (and the skeletal mesh not force-updated) again.
+    if (V.bShown && V.LastScale == Scale && V.LastRot == Rot && V.LastAt == Origin) return;
+    V.Mesh.SetScale(Scale);
+    V.Mesh.SetRotation(Rot);
+    V.Mesh.SetTranslation(Origin);
+    if (!V.bShown) V.Mesh.SetHidden(false);
     V.Mesh.ForceUpdate(true);
+    V.LastScale = Scale; V.LastRot = Rot; V.LastAt = Origin; V.bShown = true;
 }
 
 function PoseWeapon(out SlotVisual V, KFWeapon W, int I, float Size)
@@ -742,25 +893,38 @@ function bool EnsureRing(int H)
 
 function HideRing(int H)
 {
-    if (HoverRings[H] != None) HoverRings[H].SetHidden(true);
+    if (HoverRings[H] != None && bRingShown[H] != 0) HoverRings[H].SetHidden(true);
+    bRingShown[H] = 0;
 }
 
 // Radius in UU (the ring mesh is 1 UU), brightness 0-100.
 function ShowRing(int H, vector At, float Radius, int Tint, int Brightness)
 {
-    local vector ToEye;
-    local float Light;
+    local vector ToEye, Where;
+    local rotator Facing;
+    local float Light, Size;
     if (!EnsureRing(H)) return;
     Light = FClamp(Brightness / 100.0, 0.05, 1.0);
-    RingMaterials[H].SetVectorParameterValue('Vector_Glow_Color', RingPalette[Clamp(Tint, 0, 7)]);
-    RingMaterials[H].SetScalarParameterValue('Scalar_Glow_Intensity', 1.0 + 3.0 * Light);
-    RingMaterials[H].SetScalarParameterValue('Scalar_Opacity', 0.2 + 0.7 * Light);
+    Tint = Clamp(Tint, 0, 7);
+    // The material only when its colour or brightness changed.
+    if (RingTint[H] != Tint || RingLight[H] != Light)
+    {
+        RingMaterials[H].SetVectorParameterValue('Vector_Glow_Color', RingPalette[Tint]);
+        RingMaterials[H].SetScalarParameterValue('Scalar_Glow_Intensity', 1.0 + 3.0 * Light);
+        RingMaterials[H].SetScalarParameterValue('Scalar_Opacity', 0.2 + 0.7 * Light);
+        RingTint[H] = Tint; RingLight[H] = Light;
+    }
     ToEye = Normal(Bridge.HeadPosition - At);
-    HoverRings[H].SetTranslation(At + ToEye * 2);
-    HoverRings[H].SetRotation(rotator(ToEye));
-    HoverRings[H].SetScale(Radius * (1.0 + 0.08 * Sin(Now() * 6.0)));
-    HoverRings[H].SetHidden(false);
+    Where = At + ToEye * 2;
+    Facing = rotator(ToEye);
+    Size = Radius * (1.0 + 0.08 * Sin(Now() * 6.0));
+    if (bRingShown[H] != 0 && RingAt[H] == Where && RingRot[H] == Facing && RingScale[H] == Size) return;
+    HoverRings[H].SetTranslation(Where);
+    HoverRings[H].SetRotation(Facing);
+    HoverRings[H].SetScale(Size);
+    if (bRingShown[H] == 0) HoverRings[H].SetHidden(false);
     HoverRings[H].ForceUpdate(true);
+    RingAt[H] = Where; RingRot[H] = Facing; RingScale[H] = Size; bRingShown[H] = 1;
 }
 
 function UpdateHoverRing(int H)
@@ -931,6 +1095,8 @@ function bool StowHeld(int Hand, int Slot)
     {
         for (I = 0; I < SLOTS; ++I) if (Items[I] == R.Item) Items[I] = None;
         Items[Slot] = R.Item;
+        // The slot it left may take another gun.
+        bReassign = true;
     }
     return Inventory.ReleaseHand(Hand);
 }
@@ -1237,6 +1403,7 @@ defaultproperties
     VisualShift(1)=(X=-12,Y=0,Z=-8)
     VisualShift(2)=(X=0,Y=-3,Z=-6)
     VisualShift(3)=(X=0,Y=3,Z=-6)
+    SnapInterval=0.25
     SlotRadius=20.0
     ItemSlotRadius=11.0
     HoverGrace=0.3

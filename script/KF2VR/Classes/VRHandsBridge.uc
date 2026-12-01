@@ -90,6 +90,22 @@ struct VRProfileAlias
 
 var array<VRProfileAlias> AuditedSubclasses;
 
+// FindWeaponProfile by class, remembered: it is asked many times a frame
+// (pouches, holsters, presenters) and otherwise compares every profile name
+// and the audited subclass list each time. Dropped if the table is resized.
+struct VRProfileLookup
+{
+    var class<KFWeapon> Cls;
+    var int Index;
+};
+var transient array<VRProfileLookup> ProfileLookups;
+var transient int ProfileLookupTableLength;
+
+// AkimboPouches/TwoFirearmsHeld for the hands' current items (pouch placement
+// asks several times a frame); recomputed when either hand's item changes.
+var transient KFWeapon PouchHeldLeft, PouchHeldRight;
+var transient byte bPouchHeldKnown, bPouchAkimbo, bPouchTwoFirearms;
+
 // Controller fit profiles. FirearmAimPitch/Yaw/RollDegrees are `var config`, so
 // their class defaults are whatever the INI last saved - reading
 // class'VRHandsBridge'.default.FirearmAimPitchDegrees returns the user's own
@@ -1133,26 +1149,37 @@ simulated function vector AmmoPouchPosition(int Hand, vector Offset)
 // A one-handed firearm in each hand: the per-hand hip pouches.
 simulated function bool AkimboPouches()
 {
-    local VRWeaponRuntime Left, Right;
-    if (HandInventory == None || HandInventory.Registry == None) return false;
-    Left = HandInventory.Registry.GetPrimary(0);
-    Right = HandInventory.Registry.GetPrimary(1);
-    return Left != None && Right != None && Left.Item != Right.Item
-        && OneHandedFirearm(Left.Item) && OneHandedFirearm(Right.Item);
+    if (!PouchHeldState()) return false;
+    return bPouchAkimbo != 0;
 }
 
 simulated function bool TwoFirearmsHeld()
 {
+    if (!PouchHeldState()) return false;
+    return bPouchTwoFirearms != 0;
+}
+
+// Both answers depend only on the two held items (profiles are fixed).
+simulated function bool PouchHeldState()
+{
     local VRWeaponRuntime Left, Right;
+    local KFWeapon L, R;
     local int P;
     if (HandInventory == None || HandInventory.Registry == None) return false;
     Left = HandInventory.Registry.GetPrimary(0);
     Right = HandInventory.Registry.GetPrimary(1);
-    if (Left == None || Right == None || Left.Item == Right.Item) return false;
-    P = FindWeaponProfile(Left.Item);
-    if (P < 0 || P >= WeaponProfiles.Length || !WeaponProfiles[P].bFirearm) return false;
-    P = FindWeaponProfile(Right.Item);
-    return P >= 0 && P < WeaponProfiles.Length && WeaponProfiles[P].bFirearm;
+    if (Left == None || Right == None) return false;
+    L = Left.Item; R = Right.Item;
+    if (bPouchHeldKnown != 0 && L == PouchHeldLeft && R == PouchHeldRight) return true;
+    PouchHeldLeft = L; PouchHeldRight = R; bPouchHeldKnown = 1;
+    bPouchAkimbo = 0; bPouchTwoFirearms = 0;
+    if (L == R) return true;
+    if (OneHandedFirearm(L) && OneHandedFirearm(R)) bPouchAkimbo = 1;
+    P = FindWeaponProfile(L);
+    if (P < 0 || P >= WeaponProfiles.Length || !WeaponProfiles[P].bFirearm) return true;
+    P = FindWeaponProfile(R);
+    if (P >= 0 && P < WeaponProfiles.Length && WeaponProfiles[P].bFirearm) bPouchTwoFirearms = 1;
+    return true;
 }
 
 simulated function bool OneHandedFirearm(KFWeapon W)
@@ -2197,13 +2224,26 @@ simulated function bool ApplyActiveProfileDefaultFit()
 simulated function int FindWeaponProfile(KFWeapon W)
 {
     local int I, Index;
+    local VRProfileLookup Lookup;
     if (W == None) return -1;
+    if (ProfileLookupTableLength != WeaponProfiles.Length + 1 || ProfileLookups.Length > 128)
+    {
+        ProfileLookups.Length = 0;
+        ProfileLookupTableLength = WeaponProfiles.Length + 1;
+    }
+    for (I = 0; I < ProfileLookups.Length; ++I)
+        if (ProfileLookups[I].Cls == W.Class) return ProfileLookups[I].Index;
     Index = FindProfileByClassName(W.Class.Name);
-    if (Index >= 0) return Index;
-    for (I = 0; I < AuditedSubclasses.Length; ++I)
-        if (AuditedSubclasses[I].SubclassName == W.Class.Name)
-            return FindProfileByClassName(AuditedSubclasses[I].ProfileClassName);
-    return -1;
+    if (Index < 0)
+        for (I = 0; I < AuditedSubclasses.Length; ++I)
+            if (AuditedSubclasses[I].SubclassName == W.Class.Name)
+            {
+                Index = FindProfileByClassName(AuditedSubclasses[I].ProfileClassName);
+                break;
+            }
+    Lookup.Cls = W.Class; Lookup.Index = Index;
+    ProfileLookups.AddItem(Lookup);
+    return Index;
 }
 
 simulated function bool Supported(KFWeapon W)
