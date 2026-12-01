@@ -438,7 +438,6 @@ var config float KnockReach, KnockSpeed;
 // The slide's contact reach for racking on the other gun or a palm (zero is
 // the default), and the chest knock zone's shift from its default place:
 // X forward, Z up (it stays centred on the body).
-var config float RackReach;
 var config vector ChestKnockShift;
 // The chest zone's size, placed with the sticks (zero is 1), and its
 // outline's brightness in percent, 10 to 100 (zero is 60).
@@ -1434,7 +1433,7 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.bPouchSwapEject = bPouchSwapEject; To.default.bCrossHandEject = bCrossHandEject;
     To.default.bGunStrikeEject = bGunStrikeEject; To.default.bChestStrikeEject = bChestStrikeEject;
     To.default.KnockReach = KnockReach; To.default.KnockSpeed = KnockSpeed;
-    To.default.RackReach = RackReach; To.default.ChestKnockShift = ChestKnockShift; To.default.ChestZoneScale = ChestZoneScale; To.default.ChestZoneGlow = ChestZoneGlow;
+    To.default.ChestKnockShift = ChestKnockShift; To.default.ChestZoneScale = ChestZoneScale; To.default.ChestZoneGlow = ChestZoneGlow;
     To.default.bHideMuzzleDot = bHideMuzzleDot; To.default.bHideChestZone = bHideChestZone;
     To.default.bLegacyMeleePommel = bLegacyMeleePommel;
     To.default.bLegacyMeleeWallStop = bLegacyMeleeWallStop;
@@ -1542,7 +1541,7 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.bPouchSwapEject = default.bPouchSwapEject; To.default.bCrossHandEject = default.bCrossHandEject;
     To.default.bGunStrikeEject = default.bGunStrikeEject; To.default.bChestStrikeEject = default.bChestStrikeEject;
     To.default.KnockReach = default.KnockReach; To.default.KnockSpeed = default.KnockSpeed;
-    To.default.RackReach = default.RackReach; To.default.ChestKnockShift = default.ChestKnockShift; To.default.ChestZoneScale = default.ChestZoneScale; To.default.ChestZoneGlow = default.ChestZoneGlow;
+    To.default.ChestKnockShift = default.ChestKnockShift; To.default.ChestZoneScale = default.ChestZoneScale; To.default.ChestZoneGlow = default.ChestZoneGlow;
     To.default.bHideMuzzleDot = default.bHideMuzzleDot; To.default.bHideChestZone = default.bHideChestZone;
     To.default.bLegacyMeleePommel = default.bLegacyMeleePommel;
     To.default.bLegacyMeleeWallStop = default.bLegacyMeleeWallStop;

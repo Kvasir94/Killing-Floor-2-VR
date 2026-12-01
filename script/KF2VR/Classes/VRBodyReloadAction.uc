@@ -32,6 +32,8 @@ var float ContactGrace, RubStep, RubWindow, RackStroke, RearAt, RearHold;
 var float ReadyAt, LastUpdateAt, StrokeStart, LatchOffSince;
 var float ArmDelay, StrokeWindow, MinContact, LatchClear, LatchHold;
 var float SeparateGap, SeparateHold, HipStroke, HipContact;
+// How near the other gun or the free palm must come to the slide.
+var float GunRackReach, PalmRackReach;
 var int BlockMask;
 var float GapSince[5];
 // Deepest travel of the drag under way, logged when it ends without a rack.
@@ -205,10 +207,9 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         {
             // The other gun, or the hand holding it (it moves with the gun).
             GunFrame(Other, Root, Q, OtherAxis);
-            // 3 under the palm reach setting, at most 7 (10 kept two guns
-            // held together within reach); a rub under way keeps 3 more.
-            Reach = FMin(class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) - 3, 7)
-                + ((bSticky && DragContact == 2) ? 3.0 : 0.0);
+            // GunRackReach (10 kept two guns held together within reach); a
+            // rub under way keeps 3 more.
+            Reach = GunRackReach + ((bSticky && DragContact == 2) ? 3.0 : 0.0);
             D = FMin(class'VRCylinderSession'.static.SegmentDistance(Point, Root - OtherAxis * 4, Root + OtherAxis * 20),
                 VSize(B.PalmPosition(1-Hand) - Point) + 1);
             // Slide tops rubbed together, sights to sights: the two bores lie
@@ -224,7 +225,7 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         // The free palm (a hand holding nothing) on the slide.
         else if (!Owner.HandBusy(1-Hand))
         {
-            Reach = class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) + ((bSticky && DragContact == 3) ? 3.0 : 0.0);
+            Reach = PalmRackReach + ((bSticky && DragContact == 3) ? 3.0 : 0.0);
             D = VSize(B.PalmPosition(1-Hand) - Point);
             if (D <= Reach + SeparateGap) NearMask = NearMask | 8;
             if (D <= Reach)
@@ -443,9 +444,14 @@ defaultproperties
     SeparateGap=2.0
     SeparateHold=0.05
     HipStroke=8.0
-    HipContact=0.15
+    // Fast deliberate strokes covered 8-19 UU in 0.04-0.10 s of contact and
+    // were lost to a 0.10 s minimum; the arming and the stroke length keep
+    // touching guns from racking themselves.
+    HipContact=0.06
     StrokeWindow=0.4
-    MinContact=0.10
+    MinContact=0.03
+    GunRackReach=7
+    PalmRackReach=10
     LatchClear=12
     LatchHold=0.2
 }

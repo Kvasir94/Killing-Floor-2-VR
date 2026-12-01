@@ -1014,7 +1014,6 @@ function float HandValue(name Key)
         case 'bChestStrikeEject': return int(Hands != None ? Hands.bChestStrikeEject : C.default.bChestStrikeEject);
         case 'KnockReach': return class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.KnockReach : C.default.KnockReach, 10);
         case 'KnockSpeed': return class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.KnockSpeed : C.default.KnockSpeed, 110);
-        case 'RackReach': return class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.RackReach : C.default.RackReach, 10);
         case 'ChestZoneGlow': return FClamp(class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.ChestZoneGlow : C.default.ChestZoneGlow, 60), 10, 100);
         case 'bHideMuzzleDot': return int(Hands != None ? Hands.bHideMuzzleDot : C.default.bHideMuzzleDot);
         case 'bHideChestZone': return int(Hands != None ? Hands.bHideChestZone : C.default.bHideChestZone);
@@ -1151,10 +1150,6 @@ function SetHandValue(name Key, float Value)
         case 'KnockSpeed':
             if (Hands != None) Hands.KnockSpeed = FClamp(Value, 50, 300);
             else C.default.KnockSpeed = FClamp(Value, 50, 300);
-            break;
-        case 'RackReach':
-            if (Hands != None) Hands.RackReach = FClamp(Value, 8, 30);
-            else C.default.RackReach = FClamp(Value, 8, 30);
             break;
         case 'ChestZoneGlow':
             if (Hands != None) Hands.ChestZoneGlow = FClamp(Value, 10, 100);
@@ -1613,8 +1608,7 @@ function BuildMenuRows()
         AddRow(5, "SHOW THE CHEST ZONE IN GAME: " $ (HandValue('bHideChestZone') != 0 ? "OFF" : "ON"),
             MA_HandToggle, 0, 1, 'bHideChestZone');
         AddRow(6, "CHEST ZONE GLOW: " $ int(HandValue('ChestZoneGlow') + 0.5) $ "%", MA_FadeTime, 1000, 5, 'ChestZoneGlow');
-        AddRow(7, "RACK ON THE OTHER GUN OR PALM, REACH: " $ int(HandValue('RackReach')), MA_FadeTime, 100, 5, 'RackReach');
-        AddRow(8, "THE SLIDE ALSO RACKS ON EITHER HIP", MA_None, 0, 4);
+        AddRow(7, "THE SLIDE ALSO RACKS ON EITHER HIP", MA_None, 0, 4);
         AddBack(PAGE_RELOADING);
         break;
     case PAGE_DROPS:
