@@ -82,6 +82,10 @@ struct VRThrownBody
 
 var VRHandsBridge Bridge;
 var VRGrabState Grabs[2];
+// Reach cue: an open, empty hand feels a light tick as it comes within grab
+// reach of a Zed it could take, so the squeeze can land without looking.
+var byte bInReach[2];
+var float NextReachCheck, ReachCheckInterval;
 var array<VRThrownBody> Thrown;
 
 var float GrabRadius;          // palm-to-body acceptance distance
@@ -1391,9 +1395,32 @@ simulated function Update()
     DeltaTime = WorldInfo.TimeSeconds - LastImpactSample;
     LastImpactSample = WorldInfo.TimeSeconds;
     for (I = 0; I < 2; ++I) UpdateHand(I, DeltaTime);
+    UpdateReachCue();
     HideHoldDazes();
     UpdateImpacts(DeltaTime);
     UpdateThrown();
+}
+
+simulated function UpdateReachCue()
+{
+    local int Hand, Kind;
+    local float Distance;
+    local name Bone;
+    local bool bNear;
+    local VRHandInventory Inv;
+    if (WorldInfo.RealTimeSeconds < NextReachCheck) return;
+    NextReachCheck = WorldInfo.RealTimeSeconds + ReachCheckInterval;
+    Inv = Bridge.HandInventory;
+    for (Hand = 0; Hand < 2; ++Hand)
+    {
+        bNear = false;
+        if (HandValid(Hand) && !Grabs[Hand].bActive && Inv != None && Inv.Registry != None
+            && Inv.Registry.GetPrimary(Hand) == None && Inv.Registry.GetSupport(Hand) == None
+            && (Bridge.NativeGripMask & (1 << Hand)) == 0)
+            bNear = FindTarget(Hand, PalmPoint(Hand), Bone, Kind, Distance) != None;
+        if (bNear && bInReach[Hand] == 0) Pulse(Hand, 0.22, 0.02);
+        bInReach[Hand] = byte(bNear);
+    }
 }
 
 simulated event Destroyed()
@@ -1920,6 +1947,7 @@ defaultproperties
     TickGroup=TG_PreAsyncWork
 
     GrabRadius=26.0
+    ReachCheckInterval=0.1
     GrabNearMissAllowance=2.0 // modest 9% contact margin; keep body-selection and release limits
     PalmForward=4.0
     SearchRadius=220.0

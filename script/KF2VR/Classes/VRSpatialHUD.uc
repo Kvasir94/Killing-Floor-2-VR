@@ -647,6 +647,8 @@ simulated function bool GetWeaponReadoutTransform(int HandIndex, out vector Posi
     local Quat RootRotation;
 
     if (!Bridge.bWeaponAmmoReadouts || (!Ammo[HandIndex].bUsesAmmo && Ammo[HandIndex].AmmoLabel == "")) return false;
+    // The menu's knock tutorial hides the held guns; their readouts go too.
+    if (Bridge.TutorialHidesHands()) return false;
     W = Ammo[HandIndex].Weapon;
     if (W == None || W.bDeleteMe || W.MySkelMesh == None
         || (Bridge.NativeValidMask & (1 << HandIndex)) == 0) return false;

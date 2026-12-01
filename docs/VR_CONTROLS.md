@@ -885,6 +885,37 @@ The stock reload keeps its perk-scaled speed for every part it plays; faster
 reload skills also widen the magnet. Design and costs:
 physical reloads.
 
+### Two guns: knocks, the chest zone and slide racking
+
+**Settings > RELOADING AND SLIDE** gathers RELOADS, AMMO RULES, **TWO GUNS:
+DROPPING THE MAG** and **KNOCK ZONES AND SLIDE RACKING**. With a pistol in each
+hand, a gun's magazine drops when:
+
+- its trigger is pulled on an empty gun (on by default);
+- the other gun's grip heel knocks the back of its slide, or, for a revolver,
+  the small blinking dot under its muzzle (a spark and a triple kick confirm);
+- it is pressed fast into the chest zone: one curved zone across the chest,
+  glowing at the set brightness. A gun swept along the chest does not count;
+  the press must go into the surface. While a seated magazine still waits for
+  its rack, the chest racks instead of knocking.
+
+Muzzle-snap, gun-to-pouch and cross-hand X/A drops stay available as opt-in
+toggles. The "?" tiles on rows 4 and 5 pause solo play (online keeps running)
+and replay the knock on the player's own hand model with fixed guns (two 9mm
+for the slide knock, two .500 revolvers for the muzzle knock, a Desert Eagle
+on the chest); the real hands and guns hide meanwhile. Y/B stops the show. It
+is only offered in a match.
+
+KNOCK ZONES sets the knock reach and speed, the muzzle dot, the chest zone's
+placement (palm on the chest moves it, the sticks size it, trigger saves, Y/B
+cancels), its glow on/off and brightness, and the rack reach on the other gun
+or palm. After a seated magazine the slide racks with a deliberate stroke
+along the other gun's slide top, the free palm, the chest or the outer face of
+either hip (invisible). A rack arms only 0.3 s after the seat and once contacts
+have been clear for 0.15 s, so guns already touching never rack themselves.
+Racks, seated magazines and knocks each have their own full-strength haptic
+signature.
+
 ## Teleport locomotion
 
 The complete older teleport preset (1350 UU, 1690 UU/s, 0.25–0.80 s) upgrades

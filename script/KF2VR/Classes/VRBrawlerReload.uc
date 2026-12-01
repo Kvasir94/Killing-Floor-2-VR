@@ -352,7 +352,7 @@ function UpdateHand()
         {
             Owner.Pulse(1 << H, 0.65, 0.035);
         }
-        else if (Result == 2) Owner.Pulse(1 << H, 0.85, 0.055);
+        else if (Result == 2) class'VRMechanismHaptics'.static.Emit(Owner.Bridge, class'VRMechanismHaptics'.const.Ready, 1 << H);
     }
     if (Wrists[0].bComplete && Wrists[1].bComplete) Complete();
 }

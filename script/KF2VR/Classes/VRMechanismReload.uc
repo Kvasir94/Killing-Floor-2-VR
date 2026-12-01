@@ -394,7 +394,7 @@ function Complete()
         class'VRReloadAudio'.static.NearField(Bridge, SoundAt));
     if (CompleteLayerSound != None) W.PlayAkEvent(CompleteLayerSound, true, false, false,
         class'VRReloadAudio'.static.NearField(Bridge, SoundAt));
-    Owner.Pulse(3, 1.0, 0.08);
+    class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Ready, 3);
     Unbind();
 }
 

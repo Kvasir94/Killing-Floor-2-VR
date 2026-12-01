@@ -426,6 +426,26 @@ var config bool bLauncherTriggerOnly;
 // or a corpse. Prototype gate; see docs/ZED_PHYSICS_GRAB_ROADMAP.md.
 // Shared launch defaults enable this; saved booleans remain authoritative.
 // Solo only; multiplayer admission stays closed.
+// A gun in each hand: ways to drop the magazine of the hand whose thumb is on
+// a stick. The empty trigger is on unless switched off; the rest opt in.
+var config bool bNoTwoGunEmptyEject, bFlickEject, bPouchSwapEject, bCrossHandEject;
+// Strike drops: the other gun knocked against this one, or this gun knocked
+// back into the chest zone (a holstered gun leaves the hand).
+var config bool bGunStrikeEject, bChestStrikeEject;
+// Knock tuning: the contact reach in UU and the hand speed in UU/s a knock
+// needs. Zero is the default (config ignores defaultproperties).
+var config float KnockReach, KnockSpeed;
+// The slide's contact reach for racking on the other gun or a palm (zero is
+// the default), and the chest knock zone's shift from its default place:
+// X forward, Z up (it stays centred on the body).
+var config float RackReach;
+var config vector ChestKnockShift;
+// The chest zone's size, placed with the sticks (zero is 1), and its
+// outline's brightness in percent, 10 to 100 (zero is 60).
+var config float ChestZoneScale, ChestZoneGlow;
+// Inverted so on is the default: the blinking dot under a revolver's muzzle
+// while gun knocks are on, and the chest zone drawn in play (placement always shows it).
+var config bool bHideMuzzleDot, bHideChestZone;
 var config bool bZedGrabEnabled;
 var config int ZedGrabSettingsRevision;
 // Opt in to B&S-style interactions; missing preferences retain old melee.
@@ -462,6 +482,9 @@ var vector WallRubPoint;
 var bool bWallRubbing;
 var KFSkeletalMeshComponent GhostHand;
 var MaterialInstanceConstant GhostMaterial;
+// Set while the menu's knock tutorial (VRKnockTutorial) hides the real hands
+// (TutorialHidesHands).
+var VRKnockTutorial KnockTutorial;
 var float GhostAlpha, GhostMinGap, GhostMinAngle, GhostFadeRate, GhostVisibility;
 // Visible melee weapon weight (VRWeightFollower); one per presenter.
 var VRWeightFollower WeightFollower;
@@ -669,6 +692,13 @@ function int ReloadAuditTransition(string FunctionName, string Phase, KFWeapon W
 {
     if (NativeConnection != 2 || WorldInfo == None || WorldInfo.NetMode != NM_Standalone) return 0;
     return OnReloadAudit(FunctionName, Phase, W, Action, Accepted, Receipt, Call, Detail);
+}
+
+// A knock setting as used: a stored zero is the default.
+static function float KnockValue(float Stored, float Fallback)
+{
+    if (Stored > 0) return Stored;
+    return Fallback;
 }
 
 simulated function QueueHandHaptic(int Mask, float Strength, float Duration)
@@ -1400,6 +1430,12 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.bLegacyMeleeDismemberGate = bLegacyMeleeDismemberGate;
     To.default.bLegacyMeleePalmShove = bLegacyMeleePalmShove;
     To.default.bLegacyMeleeImpactReaction = bLegacyMeleeImpactReaction;
+    To.default.bNoTwoGunEmptyEject = bNoTwoGunEmptyEject; To.default.bFlickEject = bFlickEject;
+    To.default.bPouchSwapEject = bPouchSwapEject; To.default.bCrossHandEject = bCrossHandEject;
+    To.default.bGunStrikeEject = bGunStrikeEject; To.default.bChestStrikeEject = bChestStrikeEject;
+    To.default.KnockReach = KnockReach; To.default.KnockSpeed = KnockSpeed;
+    To.default.RackReach = RackReach; To.default.ChestKnockShift = ChestKnockShift; To.default.ChestZoneScale = ChestZoneScale; To.default.ChestZoneGlow = ChestZoneGlow;
+    To.default.bHideMuzzleDot = bHideMuzzleDot; To.default.bHideChestZone = bHideChestZone;
     To.default.bLegacyMeleePommel = bLegacyMeleePommel;
     To.default.bLegacyMeleeWallStop = bLegacyMeleeWallStop;
     To.default.bLegacyMeleeSlidingGrip = bLegacyMeleeSlidingGrip;
@@ -1502,6 +1538,12 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.bLegacyMeleeDismemberGate = default.bLegacyMeleeDismemberGate;
     To.default.bLegacyMeleePalmShove = default.bLegacyMeleePalmShove;
     To.default.bLegacyMeleeImpactReaction = default.bLegacyMeleeImpactReaction;
+    To.default.bNoTwoGunEmptyEject = default.bNoTwoGunEmptyEject; To.default.bFlickEject = default.bFlickEject;
+    To.default.bPouchSwapEject = default.bPouchSwapEject; To.default.bCrossHandEject = default.bCrossHandEject;
+    To.default.bGunStrikeEject = default.bGunStrikeEject; To.default.bChestStrikeEject = default.bChestStrikeEject;
+    To.default.KnockReach = default.KnockReach; To.default.KnockSpeed = default.KnockSpeed;
+    To.default.RackReach = default.RackReach; To.default.ChestKnockShift = default.ChestKnockShift; To.default.ChestZoneScale = default.ChestZoneScale; To.default.ChestZoneGlow = default.ChestZoneGlow;
+    To.default.bHideMuzzleDot = default.bHideMuzzleDot; To.default.bHideChestZone = default.bHideChestZone;
     To.default.bLegacyMeleePommel = default.bLegacyMeleePommel;
     To.default.bLegacyMeleeWallStop = default.bLegacyMeleeWallStop;
     To.default.bLegacyMeleeSlidingGrip = default.bLegacyMeleeSlidingGrip;
@@ -1872,6 +1914,18 @@ simulated function int FilterWeaponButtons(int Pressed, int Active)
     else if ((ArmedButtons & 1) != 0 && LatchedXAction == 0)
         LatchedXAction = Pressed & Active & 5;
     return ((Pressed & 10) | LatchedXAction) & ArmedButtons;
+}
+
+// While the menu's knock tutorial plays it hides the real hands, held items
+// and their marks at the actor level; nothing may show them again (the
+// presenters' placement, the weapon ammo readouts) until it ends. A shown
+// component re-shown every placement and hidden after it never stays hidden:
+// the placement's own update flushes the shown state each frame.
+simulated function bool TutorialHidesHands()
+{
+    local VRHandsBridge Root;
+    Root = RootBridge != None ? RootBridge : self;
+    return Root.KnockTutorial != None && Root.KnockTutorial.bActive;
 }
 
 simulated function name HandBone(int Index)
@@ -4866,6 +4920,9 @@ simulated function PlaceWeapon()
     if (RootBridge == None && HandInventory != None)
     {
         HandInventory.PlaceAll();
+        // The menu's knock tutorial draws ghost hands instead of the real
+        // ones; hide anything presented since its last check.
+        if (KnockTutorial != None) KnockTutorial.HoldRealHidden();
         return;
     }
     if (Human == None) return;

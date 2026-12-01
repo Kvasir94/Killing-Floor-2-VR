@@ -181,7 +181,7 @@ function Finish()
         W.ClearTimer('ReloadAmmoTimer'); W.ClearTimer('ReloadStatusTimer');
         W.ReloadComplete();
     }
-    if (!bStockRequested) Owner.Pulse(3, 1.0, 0.08);
+    if (!bStockRequested) class'VRMechanismHaptics'.static.Emit(Owner.Bridge, class'VRMechanismHaptics'.const.Ready, 3);
     bRequested = false; bCommitSent = false;
     BeginRequest = 0; AuthoritySession = 0;
     Unbind();
