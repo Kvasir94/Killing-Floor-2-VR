@@ -20,13 +20,22 @@ var float ContactAt, DragProgress;
 var float StrokeBase, StrokeAt, Banked, LastContactAt, MaxPush;
 var bool bResume;
 var float ContactGrace, RubStep, RubWindow, RackStroke, RearAt, RearHold;
-// Arming (2026-12-01 log: every Deagle rack finished 0.14-0.90 s after the
-// seat, the guns often touching on the seat frame): any contact arms only
-// after every contact has been clear for ArmClear and ArmDelay has passed
-// since ReadyAt, when the action became ready (Update called again after a
-// gap). A stroke must cover RackStroke within StrokeWindow of its start.
-var float ReadyAt, LastUpdateAt, ClearSince, StrokeStart, LatchOffSince;
-var float ArmClear, ArmDelay, StrokeWindow, MinContact, LatchClear, LatchHold;
+// Arming: nothing counts until ArmDelay after ReadyAt, when the action became
+// ready (Update called again after a gap). A contact kind touching before or
+// at that moment (the guns touching on the seat frame racked at once before)
+// is blocked in BlockMask (bit 1 << kind) until it has been apart, past its
+// reach + SeparateGap, for SeparateHold; any other contact counts at once.
+// (2026-12-01 log: a global all-clear rule ignored 30 touches before arming,
+// arming took up to 7 s with the guns resting within reach.)
+// A stroke must cover RackStroke (HipStroke on the hip) within StrokeWindow
+// of its start, in contact for MinContact (HipContact on the hip).
+var float ReadyAt, LastUpdateAt, StrokeStart, LatchOffSince;
+var float ArmDelay, StrokeWindow, MinContact, LatchClear, LatchHold;
+var float SeparateGap, SeparateHold, HipStroke, HipContact;
+var int BlockMask;
+var float GapSince[5];
+// Deepest travel of the drag under way, logged when it ends without a rack.
+var float PeakTravel;
 var string LastTrace;
 
 // Centre of the chest contact surface in world space (the LocalPoint test in
@@ -47,6 +56,16 @@ function Trace(VRWeaponRuntime R, string Why)
     `log("KF2VR_BODY_RACK weapon=" $ ((R != None && R.Item != None) ? string(R.Item.Class) : "None") @ Why);
 }
 
+// A slide drag that ended without reaching the rear stop: its contact and
+// deepest travel, so a too-short stroke threshold can be read off the log.
+function StrokeLost(VRWeaponRuntime R, int Kind)
+{
+    if (Kind == 2 || PeakTravel < 1) return;
+    `log("KF2VR_BODY_RACK weapon=" $ R.Item.Class @ "stroke-lost contact=" $ DragContact @ "kind=" $ Kind
+        @ "travel=" $ PeakTravel @ "contact-time=" $ (LastContactAt - ContactAt));
+    PeakTravel = 0;
+}
+
 // How far a slide or bolt has been racked, 0 at rest to 1 at the rear stop,
 // so the part can follow the drag instead of snapping (R35, #159).
 function float Progress()
@@ -57,9 +76,11 @@ function float Progress()
 
 function Reset()
 {
+    local int I;
     Runtime = None; ContactRuntime = None; bArmed = false; bDragging = false; bRear = false; ContactKind = 0; DragContact = 0;
     DragProgress = 0; StrokeBase = 0; StrokeAt = 0; Banked = 0; MaxPush = 0; bResume = false;
-    ClearSince = 0; StrokeStart = 0; LatchOffSince = 0;
+    StrokeStart = 0; LatchOffSince = 0; BlockMask = 0; PeakTravel = 0;
+    for (I = 0; I < 5; ++I) GapSince[I] = 0;
     if (Motion != None) Motion.Reset();
     if (RelativeMotion != None) RelativeMotion.Reset();
 }
@@ -98,7 +119,8 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
     local name ActionRoot;
     local int Hand, Contact, Mask, I;
     local bool Touching;
-    local float Step;
+    local float Step, D, Need;
+    local int TouchMask, NearMask;
     B = Owner.Bridge;
     // Called every frame while the action is ready: a gap means it has just
     // become ready (the magazine seated or the cylinder filled).
@@ -161,16 +183,18 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         else LatchOffSince = 0;
         if (Owner.InputOwner.KnockRackLatch[Hand] != 0) bChest = false;
     }
-    if (bChest) Contact = 1;
+    if (bChest) { Contact = 1; TouchMask = TouchMask | 2; }
+    // The chest box grown by SeparateGap: closer than this is not apart.
+    if (Owner.InputOwner.KnockRackLatch[Hand] == 0 && LocalPoint.X <= 10 + ChestDepth + SeparateGap
+        && LocalPoint.X >= -10 && Abs(LocalPoint.Y) <= ChestWidth + SeparateGap
+        && Abs(LocalPoint.Z - ChestHeight) <= ChestHalfHeight + SeparateGap) NearMask = NearMask | 2;
     // Either hip, as the chest: an upright face on the outer thigh
-    // (VRDualHandInput.HipRackGap, contact 4).
-    else
-    {
-        Reach = ((bDragging && DragContact == 4) || (bRear && ContactKind == 4)) ? 3.0 : 0.0;
-        S = FMin(Owner.InputOwner.HipRackGap(R, Point, Hand, 0, Reach),
-            Owner.InputOwner.HipRackGap(R, Point, Hand, 1, Reach));
-        if (S <= Reach) Contact = 4;
-    }
+    // (VRDualHandInput.HipRackGap, contact 4). The chest takes precedence.
+    Reach = ((bDragging && DragContact == 4) || (bRear && ContactKind == 4)) ? 3.0 : 0.0;
+    S = FMin(Owner.InputOwner.HipRackGap(R, Point, Hand, 0, Reach),
+        Owner.InputOwner.HipRackGap(R, Point, Hand, 1, Reach));
+    if (S <= Reach) { TouchMask = TouchMask | 16; if (!bChest) Contact = 4; }
+    if (S <= Reach + SeparateGap) NearMask = NearMask | 16;
     Other = Owner.InputOwner.Inventory.GetHeldForHand(1-Hand);
     // A contact under way keeps a wider reach, so a rub cannot chatter off it.
     bSticky = bDragging || bRear;
@@ -181,30 +205,68 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         {
             // The other gun, or the hand holding it (it moves with the gun).
             GunFrame(Other, Root, Q, OtherAxis);
-            // Its own reach, wide by default; a rub under way keeps 3 more.
-            Reach = class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) + ((bSticky && DragContact == 2) ? 3.0 : 0.0);
-            if (class'VRCylinderSession'.static.SegmentDistance(Point, Root - OtherAxis * 4, Root + OtherAxis * 20) <= Reach
-                || VSize(B.PalmPosition(1-Hand) - Point) <= Reach - 1) Contact = 2;
+            // 3 under the palm reach setting, at most 7 (10 kept two guns
+            // held together within reach); a rub under way keeps 3 more.
+            Reach = FMin(class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) - 3, 7)
+                + ((bSticky && DragContact == 2) ? 3.0 : 0.0);
+            D = FMin(class'VRCylinderSession'.static.SegmentDistance(Point, Root - OtherAxis * 4, Root + OtherAxis * 20),
+                VSize(B.PalmPosition(1-Hand) - Point) + 1);
             // Slide tops rubbed together, sights to sights: the two bores lie
             // side by side, parallel or opposed, anywhere along their length.
-            else
+            GunFrame(R, MyRoot, MyQ, MyAxis);
+            if (Abs(MyAxis dot OtherAxis) > 0.8)
+                for (I = 0; I <= 24; I += 8)
+                    D = FMin(D, class'VRCylinderSession'.static.SegmentDistance(MyRoot + MyAxis * I,
+                        Root - OtherAxis * 4, Root + OtherAxis * 20) + 2);
+            if (D <= Reach) { Contact = 2; TouchMask = TouchMask | 4; }
+            if (D <= Reach + SeparateGap) NearMask = NearMask | 4;
+        }
+        // The free palm (a hand holding nothing) on the slide.
+        else if (!Owner.HandBusy(1-Hand))
+        {
+            Reach = class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) + ((bSticky && DragContact == 3) ? 3.0 : 0.0);
+            D = VSize(B.PalmPosition(1-Hand) - Point);
+            if (D <= Reach + SeparateGap) NearMask = NearMask | 8;
+            if (D <= Reach)
             {
-                GunFrame(R, MyRoot, MyQ, MyAxis);
-                if (Abs(MyAxis dot OtherAxis) > 0.8)
-                    for (I = 0; I <= 24 && Contact != 2; I += 8)
-                        if (class'VRCylinderSession'.static.SegmentDistance(MyRoot + MyAxis * I,
-                            Root - OtherAxis * 4, Root + OtherAxis * 20) <= Reach - 2) Contact = 2;
+                Contact = 3; TouchMask = TouchMask | 8;
+                Root = B.PalmPosition(1-Hand);
+                Q = QuatFromRotator(1-Hand == 0 ? B.LeftRotation : B.RightRotation);
             }
         }
-        else if (!Owner.HandBusy(1-Hand) && VSize(B.PalmPosition(1-Hand) - Point)
-            <= class'VRHandsBridge'.static.KnockValue(B.RackReach, 10) + ((bSticky && DragContact == 3) ? 3.0 : 0.0))
+    }
+    // Arming. Until ArmDelay has passed, every kind touching is blocked; the
+    // frame it arms blocks what touches then too (also after a Reset).
+    if (!bArmed)
+    {
+        BlockMask = BlockMask | TouchMask;
+        if (Owner.Now() - ReadyAt >= ArmDelay)
         {
-            Contact = 3;
-            Root = B.PalmPosition(1-Hand);
-            Q = QuatFromRotator(1-Hand == 0 ? B.LeftRotation : B.RightRotation);
+            bArmed = true;
+            `log("KF2VR_BODY_RACK weapon=" $ R.Item.Class @ "armed kind=" $ Kind
+                @ "since-ready=" $ (Owner.Now() - ReadyAt) @ "blocked=" $ BlockMask);
         }
     }
-    Trace(R, "contact=" $ Contact @ "kind=" $ Kind @ "armed=" $ bArmed @ "rear=" $ bRear);
+    // A blocked kind is freed once apart for SeparateHold.
+    for (I = 1; I <= 4; ++I)
+    {
+        if ((BlockMask & (1 << I)) == 0) continue;
+        if ((NearMask & (1 << I)) != 0) { GapSince[I] = 0; continue; }
+        if (GapSince[I] <= 0) GapSince[I] = Owner.Now();
+        else if (Owner.Now() - GapSince[I] >= SeparateHold)
+        {
+            BlockMask = BlockMask & ~(1 << I); GapSince[I] = 0;
+            `log("KF2VR_BODY_RACK weapon=" $ R.Item.Class @ "unblocked contact=" $ I
+                @ "since-ready=" $ (Owner.Now() - ReadyAt));
+        }
+    }
+    // A blocked contact gives way to another one touching that is free.
+    if (Contact != 0 && (BlockMask & (1 << Contact)) != 0)
+    {
+        if ((TouchMask & 2) != 0 && (BlockMask & 2) == 0) Contact = 1;
+        else if ((TouchMask & 16) != 0 && (BlockMask & 16) == 0) Contact = 4;
+    }
+    Trace(R, "contact=" $ Contact @ "kind=" $ Kind @ "armed=" $ bArmed @ "rear=" $ bRear @ "blocked=" $ BlockMask);
     H = class'VRMechanismHaptics'.static.ForBridge(B);
     // Two hands rubbing guns together move fast against each other and turn
     // the contacted frame: a wide limit, and a jump only restarts the stroke.
@@ -253,28 +315,16 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
     }
     if (Contact == 0)
     {
-        // Armed once every contact has been clear for ArmClear, and not
-        // before ArmDelay after the action became ready.
-        if (!bArmed)
-        {
-            if (ClearSince <= 0) ClearSince = Owner.Now();
-            if (Owner.Now() - ClearSince >= ArmClear && Owner.Now() - ReadyAt >= ArmDelay)
-            {
-                bArmed = true;
-                `log("KF2VR_BODY_RACK weapon=" $ R.Item.Class @ "armed kind=" $ Kind
-                    @ "since-ready=" $ (Owner.Now() - ReadyAt) @ "clear=" $ (Owner.Now() - ClearSince));
-            }
-        }
         // A rub lifts off between strokes: keep what it banked for a moment.
         if (bDragging && Owner.Now() - LastContactAt <= ContactGrace) { bResume = true; return 0; }
+        if (bDragging) StrokeLost(R, Kind);
         bDragging = false; DragProgress = 0; Banked = 0; StrokeBase = 0; StrokeAt = 0; MaxPush = 0; bResume = false;
         return 0;
     }
-    // Every contact must be reached after the action is ready and every
-    // contact has been clear a moment (a gun resting on the chest, hip or the
-    // other gun when the magazine seats racks nothing until parted). A
-    // cylinder never closes on a graze while rounds go in.
-    if (!bArmed) { ClearSince = 0; return 0; }
+    // A contact counts only after ArmDelay and not while blocked (a gun
+    // resting on the chest, hip or the other gun when the magazine seats racks
+    // nothing until parted). A cylinder never closes on a graze while rounds go in.
+    if (!bArmed || (BlockMask & (1 << Contact)) != 0) return 0;
     LastContactAt = Owner.Now();
     if (Kind == 2)
     {
@@ -309,7 +359,8 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         if (!bDragging || DragContact != Contact || (Contact == 2
             && (ContactRuntime != Other || ContactRevision != Other.OwnershipRevision)))
         {
-            bDragging = true; DragContact = Contact; DragStart = DragPoint; LastDrag = DragPoint;
+            if (bDragging) StrokeLost(R, Kind);
+            bDragging = true; DragContact = Contact; DragStart = DragPoint; LastDrag = DragPoint; PeakTravel = 0;
             ContactAt = Owner.Now(); DragProgress = 0; Banked = 0; StrokeBase = 0; StrokeAt = Owner.Now(); bResume = false;
             StrokeStart = Owner.Now();
             // The receiver moves forward while the contacted slide stays put.
@@ -350,7 +401,11 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
         if (Step >= RubStep) { Banked += Step; StrokeBase = S; StrokeAt = Owner.Now(); }
         else if (Owner.Now() - StrokeAt > RubWindow) { StrokeBase = S; StrokeAt = Owner.Now(); }
         Total = Banked + Abs(S - StrokeBase);
-        DragProgress = FMax(DragProgress, FClamp(Total / RackStroke, 0, 1));
+        PeakTravel = FMax(PeakTravel, Total);
+        // The hip takes a longer, longer-held stroke: a gun brushing the
+        // thigh on the way to the intended stroke racked it too eagerly.
+        Need = Contact == 4 ? HipStroke : RackStroke;
+        DragProgress = FMax(DragProgress, FClamp(Total / Need, 0, 1));
         if (VSize(DragPoint - LastDrag) >= 0.35)
         {
             if (H != None) H.Drag(Mask, Contact == 1 ? DragProgress : -1.0);
@@ -358,7 +413,7 @@ function int Update(VRInteractiveReload Owner, VRWeaponRuntime R, vector Point, 
             B.QueueHandHaptic(Mask, 0.25 + 0.45 * DragProgress, 0.015);
             LastDrag = DragPoint;
         }
-        if (Owner.Now() - ContactAt < MinContact || Total < RackStroke) return 0;
+        if (Owner.Now() - ContactAt < (Contact == 4 ? HipContact : MinContact) || Total < Need) return 0;
         `log("KF2VR_BODY_RACK weapon=" $ R.Item.Class @ "rear contact=" $ Contact @ "kind=" $ Kind
             @ "since-ready=" $ (Owner.Now() - ReadyAt) @ "contact-time=" $ (Owner.Now() - ContactAt)
             @ "stroke-time=" $ (Owner.Now() - StrokeStart) @ "travel=" $ Total);
@@ -384,8 +439,11 @@ defaultproperties
     RubWindow=0.3
     RackStroke=6.0
     RearHold=0.08
-    ArmClear=0.15
     ArmDelay=0.3
+    SeparateGap=2.0
+    SeparateHold=0.05
+    HipStroke=8.0
+    HipContact=0.15
     StrokeWindow=0.4
     MinContact=0.10
     LatchClear=12

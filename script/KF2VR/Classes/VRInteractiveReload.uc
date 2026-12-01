@@ -68,6 +68,9 @@ var float PendingHipUntil[2];
 // The busy off hand's session claim was already released (see CancelSessionHand).
 var bool bOffHandWithdrawn;
 var float RackRefusedLogTime;
+// One rack-refused line per owed rack: the gun-holding hand's grip near an
+// owed body rack refused every half second (137 lines in one session).
+var bool bRackRefusedLogged;
 var VRBodyReloadAction BodyAction;
 var VRBeltShellPresentation BeltShells;
 var name CylinderInsertFrame;
@@ -953,6 +956,8 @@ function bool BodyFinishReady()
 function UpdateBodyFinish()
 {
     local int Result;
+    // The next owed rack may log its refusal again.
+    if (!RackAvailable()) bRackRefusedLogged = false;
     // A paid hip reload can outlive the other hand's carried item. Chest and
     // free-palm racking still work after that hand becomes free. An acquired
     // manual rack or carried insert retains exclusive action ownership.
@@ -5373,12 +5378,12 @@ function SampleCarryThrow(int Hand)
 }
 
 // A squeeze near an owed rack that does not take it names the refusing gate,
-// at most twice a second, so a rack that never acquires can be read off the log.
+// once per owed rack, so a rack that never acquires can be read off the log.
 function NoteRackRefused(int Hand, string Gate)
 {
-    if (Gun == None || Runtime == None || !RackAvailable() || !GripDown(Hand) || Now() - RackRefusedLogTime < 0.5
+    if (Gun == None || Runtime == None || !RackAvailable() || !GripDown(Hand) || bRackRefusedLogged
         || RackDistance(Bridge.Hands[Hand].Position, Bridge.PalmPosition(Hand), vect(0,0,0)) > RackReach() * 2) return;
-    RackRefusedLogTime = Now();
+    RackRefusedLogTime = Now(); bRackRefusedLogged = true;
     `log("KF2VR_INTERACTIVE_RELOAD phase=rack-refused weapon=" $ Gun.Class @ "hand=" $ Hand @ "gate=" $ Gate
         @ "primary=" $ Runtime.PrimaryHand @ "support=" $ Runtime.SupportHand @ "carry_primary=" $ Runtime.CarryPrimaryHand
         @ "distance=" $ RackDistance(Bridge.Hands[Hand].Position, Bridge.PalmPosition(Hand), vect(0,0,0))
@@ -6726,6 +6731,7 @@ function Finish(string Reason)
     local VRReloadMeshPresentation P;
     local bool bAbortCylinder, bAutomaticHandoff;
     local KFWeap_PistolBase Revolver;
+    bRackRefusedLogged = false;
     bAutomaticHandoff = Reason == "automatic-handoff";
     if (!bAutomaticHandoff && class'VRCrossbowCocking'.static.Supported(Gun)
         && !bAmmoStepPaid && !bSeated && MagazineReloading(Gun))
