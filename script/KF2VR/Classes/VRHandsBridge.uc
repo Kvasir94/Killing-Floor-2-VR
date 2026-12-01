@@ -4896,6 +4896,12 @@ simulated function PlaceWeapon()
         NativeKeepWorldDepth = int(NativeDepthSupported != 0);
     if (RootBridge == None && HandInventory != None)
     {
+        if (HandInventory.LatePlacementCurrent())
+        {
+            class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.LATESKIP);
+            class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.LATESKIP);
+            return;
+        }
         if (!bPerfInTick) class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.LATEPLACE);
         HandInventory.PlaceAll();
         if (!bPerfInTick) class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.LATEPLACE);

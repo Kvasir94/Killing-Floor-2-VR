@@ -1,6 +1,8 @@
 // Test-build frame profiler for the local VR hand/weapon script paths.
-// Scoped wall time (Actor.Clock/UnClock, milliseconds) is accumulated per
-// probe and logged every ReportSeconds as KF2VR_PERF lines. Script only: it
+// Actor.Clock reads zero in the shipped game, so scopes use the millisecond
+// system clock: one scope rounds to whole milliseconds, but the sum over a
+// window of hundreds of scopes is an unbiased estimate. Logged every
+// ReportSeconds as KF2VR_PERF lines. Script only: it
 // cannot see engine work (animation/skinning/render-thread) outside our calls.
 // [KF2VR.VRPerfProbe] bDisabled=true in KFGame.ini turns it off.
 class VRPerfProbe extends Object config(Game);
@@ -43,10 +45,13 @@ const HUD_RENDER = 32;
 const TEXT_T = 33;
 const BODYSLOTS = 34;
 const IN_BRANCH = 35;
+const LATESKIP = 36;
 
 var config bool bDisabled;
 // A/B switch for the bound-hand SetFOV(0) that ran on every placement.
 var config bool bLegacyHandFOV;
+// A/B switch: restores the post-recoil PlaceAll and every native late pass.
+var config bool bLegacyPlacement;
 var float ReportSeconds;
 
 // Accumulators live in class defaults so static B/E need no object lookup.
@@ -71,8 +76,15 @@ static final function B(int Id)
     if (!default.bRunning) return;
     default.Depth[Id] = default.Depth[Id] + 1;
     if (default.Depth[Id] > 1) return;
-    class'WorldInfo'.static.GetWorldInfo().Clock(T);
+    T = WallMs();
     default.Start[Id] = T;
+}
+
+static final function float WallMs()
+{
+    local int Y, Mo, DW, D, H, Mi, S, Ms;
+    class'WorldInfo'.static.GetWorldInfo().GetSystemTime(Y, Mo, DW, D, H, Mi, S, Ms);
+    return float(((H * 60 + Mi) * 60 + S) * 1000 + Ms);
 }
 
 static final function E(int Id)
@@ -81,9 +93,8 @@ static final function E(int Id)
     if (!default.bRunning || default.Depth[Id] <= 0) return;
     default.Depth[Id] = default.Depth[Id] - 1;
     if (default.Depth[Id] > 0) return;
-    T = default.Start[Id];
-    class'WorldInfo'.static.GetWorldInfo().UnClock(T);
-    // appCycles is 32-bit: a wrap produces one absurd sample.
+    T = WallMs() - default.Start[Id];
+    // Midnight wraps the day clock: drop that one sample.
     if (T < 0 || T > 500) { default.Discarded = default.Discarded + 1; return; }
     default.FrameMs[Id] = default.FrameMs[Id] + T;
     default.FrameCalls[Id] = default.FrameCalls[Id] + 1;
@@ -137,14 +148,15 @@ static final function Report(WorldInfo WI, float Now)
     `log("KF2VR_PERF window frames=" $ F @ "seconds=" $ (Now - default.WindowStart)
         @ "avg_dt_ms=" $ (default.SumDelta * 1000 / F) @ "held_left=" $ L @ "held_right=" $ R
         @ "held_frames=" $ default.HeldFrames[0] $ "/" $ default.HeldFrames[1]
-        @ "discarded=" $ default.Discarded @ "legacyHandFOV=" $ default.bLegacyHandFOV);
+        @ "discarded=" $ default.Discarded @ "legacyHandFOV=" $ default.bLegacyHandFOV
+        @ "legacyPlacement=" $ default.bLegacyPlacement);
     if (default.Reports < 3)
     {
         default.Reports = default.Reports + 1;
         // Calibration: a fixed script loop must read as a small nonzero time.
-        WI.Clock(T);
+        T = WallMs();
         for (N = 0; N < 20000; ++N) X += N;
-        WI.UnClock(T);
+        T = WallMs() - T;
         `log("KF2VR_PERF sanity loop20k_ms=" $ T @ "tick_ms_total=" $ default.SumMs[TICK]
             @ "window_ms=" $ ((Now - default.WindowStart) * 1000) @ "clock=" $ (T > 0 ? "ok" : "zero") @ "x=" $ X);
     }
@@ -196,7 +208,7 @@ defaultproperties
     Names(33)="VRText.T"
     Names(34)="BodySlots"
     Names(35)="Input.BranchMarks"
-    Names(36)="Spare36"
+    Names(36)="LateSkipped"
     Names(37)="Spare37"
     Names(38)="Spare38"
     Names(39)="Spare39"

@@ -13,6 +13,12 @@ var KFWeapon PreviousItem[2];
 var KFWeapon InitialGripHoldWeapon[2];
 var KFWeapon CompatibilityWeapon;
 var bool bUpdating, bPlacing, bShuttingDown, bDiagnostic;
+// Inputs of the last completed PlaceAll. Native places again from the
+// weapon's SetPosition and once more before rendering; a pass in the same
+// frame with identical tracking and pawn pose would repeat identical work.
+var transient float PlacedRealTime;
+var transient vector PlacedLeft, PlacedRight, PlacedHead, PlacedPawn;
+var transient rotator PlacedLeftRot, PlacedRightRot, PlacedBody, PlacedPawnRot;
 // Network clients do not own inventory. Pawn.Weapon is never replicated
 // (Engine/Classes/Pawn.uc), so each machine sets it from its own
 // InventoryManager. On a client the stock manager stays the only writer and
@@ -1893,7 +1899,9 @@ function Update(float DeltaTime)
             Healer.ScreenUI.SetCharge(Healer.AmmoCount[0]);
     }
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_RECOIL);
-    PlaceAll();
+    // Recoil integrated above is drawn by native late placement, which runs
+    // before rendering. Placing again here cost a full pass per held item.
+    if (class'VRPerfProbe'.default.bLegacyPlacement) PlaceAll();
     class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_RECOIL);
     RefreshBodyState();
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_RECOIL);
@@ -2071,6 +2079,16 @@ function ReleaseWorldGrab(int Hand, optional bool bCancel)
     else ZedGrab.Release(Hand);
 }
 
+// True when a late placement would repeat this frame's last pass exactly.
+function bool LatePlacementCurrent()
+{
+    if (class'VRPerfProbe'.default.bLegacyPlacement || bPlacing || Registry == None || Registry.Human == None) return false;
+    return PlacedRealTime == Bridge.WorldInfo.RealTimeSeconds
+        && PlacedLeft == Bridge.LeftPosition && PlacedRight == Bridge.RightPosition && PlacedHead == Bridge.HeadPosition
+        && PlacedLeftRot == Bridge.LeftRotation && PlacedRightRot == Bridge.RightRotation && PlacedBody == Bridge.BodyRotation
+        && PlacedPawn == Registry.Human.Location && PlacedPawnRot == Registry.Human.Rotation;
+}
+
 function PlaceAll()
 {
     local int I, Hand, FreeHandCount;
@@ -2207,6 +2225,10 @@ function PlaceAll()
     if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
     if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
     bPlacing = false;
+    PlacedRealTime = Bridge.WorldInfo.RealTimeSeconds;
+    PlacedLeft = Bridge.LeftPosition; PlacedRight = Bridge.RightPosition; PlacedHead = Bridge.HeadPosition;
+    PlacedLeftRot = Bridge.LeftRotation; PlacedRightRot = Bridge.RightRotation; PlacedBody = Bridge.BodyRotation;
+    PlacedPawn = Registry.Human.Location; PlacedPawnRot = Registry.Human.Rotation;
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PA_TAIL);
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PLACEALL);
 }
