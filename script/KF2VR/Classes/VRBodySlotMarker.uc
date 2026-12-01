@@ -59,5 +59,7 @@ simulated function RenderDisplay(Canvas C)
         Text(C, bForearm ? "AT THE WRIST: ON THE FOREARM" : "AT THE OTHER WRIST: ON THE FOREARM",
             48, 500, 672, 46, bForearm ? Red : Muted, true);
     }
+    if (Slot >= 8 && !Rig.Bridge.bSeparateAkimboPouches)
+        Text(C, "THE OTHER POUCH MIRRORS IT", 48, 500, 672, 46, Muted, true);
     bDrawn = true;
 }

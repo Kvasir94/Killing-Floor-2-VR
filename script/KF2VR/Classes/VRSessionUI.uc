@@ -930,6 +930,7 @@ function float HandValue(name Key)
         case 'bBodySlotsEnabled': return int(Hands != None ? Hands.bBodySlotsEnabled : C.default.bBodySlotsEnabled);
         case 'bHolsterRestoreGun': return int(Hands != None ? Hands.bHolsterRestoreGun : C.default.bHolsterRestoreGun);
         case 'bPerHandPouches': return int(Hands != None ? Hands.bPerHandPouches : C.default.bPerHandPouches);
+        case 'bSeparateAkimboPouches': return int(Hands != None ? Hands.bSeparateAkimboPouches : C.default.bSeparateAkimboPouches);
         case 'bNoSharedWheel': return int(Hands != None ? Hands.bNoSharedWheel : C.default.bNoSharedWheel);
         case 'KnifeTiltDegrees': return (Hands != None ? Hands.KnifeTiltDegrees : C.default.KnifeTiltDegrees);
         case 'bDisableGravityPull': return int(Hands != None ? Hands.bDisableGravityPull : C.default.bDisableGravityPull);
@@ -1045,6 +1046,10 @@ function SetHandValue(name Key, float Value)
         case 'bPerHandPouches':
             if (Hands != None) Hands.bPerHandPouches = Value != 0;
             else C.default.bPerHandPouches = Value != 0;
+            break;
+        case 'bSeparateAkimboPouches':
+            if (Hands != None) Hands.bSeparateAkimboPouches = Value != 0;
+            else C.default.bSeparateAkimboPouches = Value != 0;
             break;
         case 'bNoSharedWheel':
             if (Hands != None) Hands.bNoSharedWheel = Value != 0;
@@ -1487,10 +1492,12 @@ function BuildMenuRows()
         AddRow(0, "PLACE: AMMO POUCH", MA_HolsterPlace, 7);
         AddRow(1, "PLACE: AKIMBO POUCH, LEFT", MA_HolsterPlace, 8);
         AddRow(2, "PLACE: AKIMBO POUCH, RIGHT", MA_HolsterPlace, 9);
-        AddRow(3, "MAGAZINE SIZE: " $ Hands.PouchMagazinePercent() $ "%", MA_PouchMagazine, 10, 5);
-        AddRow(4, "AMMO POUCH: ANY GUNS BUT A PISTOL IN EACH HAND", MA_None, 0, 4);
-        AddRow(5, "AKIMBO POUCHES: A PISTOL IN EACH HAND", MA_None, 0, 4);
-        AddRow(6, "ALT-FIRE AMMO SITS BESIDE THE MAGAZINE", MA_None, 0, 4);
+        AddRow(3, "AKIMBO POUCHES: " $ (HandValue('bSeparateAkimboPouches') != 0 ? "SEPARATE" : "MIRRORED"),
+            MA_HandToggle, 0, 1, 'bSeparateAkimboPouches');
+        AddRow(4, "MAGAZINE SIZE: " $ Hands.PouchMagazinePercent() $ "%", MA_PouchMagazine, 10, 5);
+        AddRow(5, "AMMO POUCH: ANY GUNS BUT A PISTOL IN EACH HAND", MA_None, 0, 4);
+        AddRow(6, "AKIMBO POUCHES: A PISTOL IN EACH HAND", MA_None, 0, 4);
+        AddRow(7, "ALT-FIRE AMMO SITS BESIDE THE MAGAZINE", MA_None, 0, 4);
         AddBack(PAGE_HOLSTERS);
         break;
     case PAGE_RINGS:

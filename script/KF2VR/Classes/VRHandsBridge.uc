@@ -588,6 +588,10 @@ var config bool bHolsterRestoreGun;
 // Off: one shared ammo pouch unless a pistol is in each hand (AmmoPouchPosition).
 // On: the old per-hand hip pouches always.
 var config bool bPerHandPouches;
+// HOLSTER FIT of the akimbo pouches. Off (the default): placing either one
+// also places the other, mirrored across the body's centre line
+// (MirrorAkimboPouch). On: each keeps its own placement.
+var config bool bSeparateAkimboPouches;
 // HOLSTER FIT indices of the pouches, after the holsters (0-5) and grenade (6).
 const POUCH_SHARED = 7;
 const POUCH_LEFT = 8;
@@ -1224,6 +1228,22 @@ simulated function SetHolsterFit(int I, vector Offset, rotator Rotation, int Anc
     SavePreferences();
 }
 
+// The other akimbo pouch, mirrored from Slot across the body's centre plane
+// (body frame X forward, Y right, Z up): Y flips, and so do the rotation's
+// yaw and roll, its turns about the axes that cross that plane.
+simulated function MirrorAkimboPouch(int Slot)
+{
+    local vector Offset;
+    local rotator R;
+    if ((Slot != POUCH_LEFT && Slot != POUCH_RIGHT) || !HolsterFitPlaced(Slot) || HolsterFitAnchor(Slot) != 0) return;
+    Offset = HolsterFitOffsets[Slot];
+    Offset.Y = -Offset.Y;
+    R = Slot < HolsterFitRotations.Length ? HolsterFitRotations[Slot] : rot(0,0,0);
+    R.Yaw = -R.Yaw;
+    R.Roll = -R.Roll;
+    SetHolsterFit(POUCH_LEFT + POUCH_RIGHT - Slot, Offset, R, 0, HolsterFitScale(Slot, 1.0));
+}
+
 // Hover ring look per holster group; unset entries take the defaults.
 simulated function int RingColor(int Group)
 {
@@ -1595,6 +1615,7 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.bLegacyMeleeDismemberGate = bLegacyMeleeDismemberGate;
     To.default.bLegacyMeleePalmShove = bLegacyMeleePalmShove;
     To.default.bPerHandPouches = bPerHandPouches; To.default.HolsterRingColors = HolsterRingColors;
+    To.default.bSeparateAkimboPouches = bSeparateAkimboPouches;
     To.default.HolsterRingBrightness = HolsterRingBrightness; To.default.HolsterRingSizes = HolsterRingSizes;
     To.default.HolsterRingModes = HolsterRingModes; To.default.KnifeTiltDegrees = KnifeTiltDegrees;
     To.default.PouchMagazineSize = PouchMagazineSize;
@@ -1750,6 +1771,7 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.HolsterFitScales = default.HolsterFitScales;
     To.default.bHolsterRestoreGun = default.bHolsterRestoreGun;
     To.default.bPerHandPouches = default.bPerHandPouches; To.default.HolsterRingColors = default.HolsterRingColors;
+    To.default.bSeparateAkimboPouches = default.bSeparateAkimboPouches;
     To.default.HolsterRingBrightness = default.HolsterRingBrightness; To.default.HolsterRingSizes = default.HolsterRingSizes;
     To.default.HolsterRingModes = default.HolsterRingModes; To.default.KnifeTiltDegrees = default.KnifeTiltDegrees;
     To.default.PouchMagazineSize = default.PouchMagazineSize;

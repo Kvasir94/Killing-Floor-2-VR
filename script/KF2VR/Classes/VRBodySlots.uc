@@ -90,6 +90,9 @@ var int GrenadeHand;
 var float PlaceScale;
 var SlotVisual PlaceVisuals[2];
 var StaticMeshComponent PouchPreview[2];
+// While a pouch is placed, the other placed pouches show where they already
+// are (index: slot - POUCH_SHARED).
+var StaticMeshComponent PouchGhosts[3];
 // The shared pouch snaps onto the body's centre line within this distance.
 var float PouchCentreSnap;
 var bool bPlaceModelLogged;
@@ -422,6 +425,7 @@ function PlacementInput(int Hand, bool Trigger, bool Cancel, bool Grip)
     Bridge.SetHolsterFit(PlacingSlot, Offset,
         QuatToRotator(QuatProduct(QuatInvert(Q), QuatFromRotator(HandRotation(Hand)))),
         A, PlaceScale);
+    if (!Bridge.bSeparateAkimboPouches) Bridge.MirrorAkimboPouch(PlacingSlot);
     Inventory.Pulse(Hand);
     if (Bridge.PC != None) Bridge.PC.ClientMessage("Holster saved.");
     EndPlacement(false);
@@ -835,8 +839,37 @@ function StaticMesh PouchPreviewMesh(KFWeapon W)
 
 function HidePouchPreview()
 {
-    if (PouchPreview[0] != None) PouchPreview[0].SetHidden(true);
-    if (PouchPreview[1] != None) PouchPreview[1].SetHidden(true);
+    local int I;
+    for (I = 0; I < 2; ++I) if (PouchPreview[I] != None) PouchPreview[I].SetHidden(true);
+    for (I = 0; I < 3; ++I) if (PouchGhosts[I] != None) PouchGhosts[I].SetHidden(true);
+}
+
+function StaticMeshComponent NewPouchMesh()
+{
+    local StaticMeshComponent M;
+    M = new(Bridge) class'StaticMeshComponent';
+    M.SetAbsolute(true, true, true);
+    M.SetActorCollision(false, false);
+    M.SetTraceBlocking(false, false);
+    M.CastShadow = false;
+    M.bCastDynamicShadow = false;
+    Bridge.AttachComponent(M);
+    return M;
+}
+
+// A magazine stand-in, its bounds centred on At.
+function ShowPouchMesh(StaticMeshComponent M, StaticMesh Mesh, MaterialInterface Surface, float Scale, vector At, rotator R)
+{
+    if (M.StaticMesh != Mesh) M.SetStaticMesh(Mesh);
+    if (Surface != None) M.SetMaterial(0, Surface);
+    M.SetScale(Scale);
+    M.SetRotation(R);
+    M.SetTranslation(At);
+    M.ForceUpdate(true);
+    // The prop's own origin is the gun's: centre its bounds on the point.
+    M.SetTranslation(At + (At - M.Bounds.Origin));
+    M.SetHidden(false);
+    M.ForceUpdate(true);
 }
 
 function UpdatePouchPreview()
@@ -844,38 +877,34 @@ function UpdatePouchPreview()
     local KFWeapon W;
     local StaticMesh Mesh;
     local MaterialInterface Surface;
-    local int H, Magazine;
-    local vector Palm;
+    local int H, I, Magazine;
+    local float Scale;
+    local vector At;
+    local quat Q;
     if (PlacingSlot < POUCH_SHARED) { HidePouchPreview(); return; }
     W = PouchPreviewGun();
     Mesh = PouchPreviewMesh(W);
     if (Mesh == None) { HidePouchPreview(); return; }
     Magazine = class'VRCylinderSession'.static.MagazineIndex(W.Class);
     Surface = W.MySkelMesh.GetMaterial(Magazine >= 0 ? class'VRReloadCatalog'.default.Profiles[Magazine].MaterialIndex : 0);
+    Scale = MeshScale(W) * Bridge.PouchMagazineScale();
     for (H = 0; H < 2; ++H)
     {
         if ((Bridge.NativeValidMask & (1 << H)) == 0) { if (PouchPreview[H] != None) PouchPreview[H].SetHidden(true); continue; }
-        if (PouchPreview[H] == None)
-        {
-            PouchPreview[H] = new(Bridge) class'StaticMeshComponent';
-            PouchPreview[H].SetAbsolute(true, true, true);
-            PouchPreview[H].SetActorCollision(false, false);
-            PouchPreview[H].SetTraceBlocking(false, false);
-            PouchPreview[H].CastShadow = false;
-            PouchPreview[H].bCastDynamicShadow = false;
-            Bridge.AttachComponent(PouchPreview[H]);
-        }
-        if (PouchPreview[H].StaticMesh != Mesh) PouchPreview[H].SetStaticMesh(Mesh);
-        if (Surface != None) PouchPreview[H].SetMaterial(0, Surface);
-        Palm = Bridge.PalmPosition(H);
-        PouchPreview[H].SetScale(MeshScale(W) * PlaceScale * Bridge.PouchMagazineScale());
-        PouchPreview[H].SetRotation(HandRotation(H));
-        PouchPreview[H].SetTranslation(Palm);
-        PouchPreview[H].ForceUpdate(true);
-        // The prop's own origin is the gun's: centre its bounds on the palm.
-        PouchPreview[H].SetTranslation(Palm + (Palm - PouchPreview[H].Bounds.Origin));
-        PouchPreview[H].SetHidden(false);
-        PouchPreview[H].ForceUpdate(true);
+        if (PouchPreview[H] == None) PouchPreview[H] = NewPouchMesh();
+        ShowPouchMesh(PouchPreview[H], Mesh, Surface, Scale * PlaceScale, Bridge.PalmPosition(H), HandRotation(H));
+    }
+    // The pouches already placed, as the hand held them when it put them down.
+    for (I = 0; I < 3; ++I)
+    {
+        if (I + POUCH_SHARED == PlacingSlot || !Bridge.HolsterFitPlaced(I + POUCH_SHARED)
+            || I + POUCH_SHARED >= Bridge.HolsterFitRotations.Length)
+        { if (PouchGhosts[I] != None) PouchGhosts[I].SetHidden(true); continue; }
+        if (PouchGhosts[I] == None) PouchGhosts[I] = NewPouchMesh();
+        AnchorFrame(Bridge.HolsterFitAnchor(I + POUCH_SHARED), At, Q);
+        ShowPouchMesh(PouchGhosts[I], Mesh, Surface, Scale * Bridge.HolsterFitScale(I + POUCH_SHARED, 1.0),
+            At + QuatRotateVector(Q, Bridge.HolsterFitOffsets[I + POUCH_SHARED]),
+            QuatToRotator(QuatProduct(Q, QuatFromRotator(Bridge.HolsterFitRotations[I + POUCH_SHARED]))));
     }
 }
 
@@ -1149,6 +1178,7 @@ function Shutdown()
     DropVisual(PlaceVisuals[0]); DropVisual(PlaceVisuals[1]);
     if (PouchPreview[0] != None) Bridge.DetachComponent(PouchPreview[0]);
     if (PouchPreview[1] != None) Bridge.DetachComponent(PouchPreview[1]);
+    for (I = 0; I < 3; ++I) if (PouchGhosts[I] != None) Bridge.DetachComponent(PouchGhosts[I]);
     Inventory = None; Bridge = None;
 }
 
