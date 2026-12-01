@@ -135,6 +135,12 @@ var bool bSnapDirty, bReassign;
 var int SnapRebuilds, SnapReassigns;
 // The slots the held item of each hand takes, for the hover test.
 var int HoverMask[2];
+// The stock dual family (its KFWeap_DualBase class) each hip last carried,
+// as the dual or one of its VR pair members. The trader turns a pair back
+// into the stock dual and a later draw splits it again; across that the
+// hip keeps its family instead of taking the starter 9mm.
+var class<KFWeapon> HipFamily[2];
+var bool bWasFrozen;
 // The ring pose and colour last given (ShowRing).
 var vector RingAt[2];
 var rotator RingRot[2];
@@ -301,6 +307,20 @@ function UpdateSnapshot()
 {
     if (InventoryChanged()) bSnapDirty = true;
     if (bSnapDirty && Now() - SnapBuiltAt >= SnapInterval) { RebuildSnapshot(); bReassign = true; }
+    // No reassignment while the trader is open or a pair is converting: the
+    // pair's members vanish there and its stock dual comes back a moment later.
+    if (Frozen())
+    {
+        if (!bWasFrozen) `log("KF2VR holsters: slots frozen (trader or pair conversion)",,'KF2VR');
+        bWasFrozen = true;
+        return;
+    }
+    if (bWasFrozen)
+    {
+        bWasFrozen = false; bReassign = true; ReassignedAt = -1000;
+        `log("KF2VR holsters: slots unfrozen hips=" $ HipName(2) $ "," $ HipName(3)
+            @ "families=" $ HipFamily[0] $ "," $ HipFamily[1],,'KF2VR');
+    }
     if (bReassign && Now() - ReassignedAt >= SnapInterval) { Reassign(); ReassignedAt = Now(); bReassign = false; ++SnapReassigns; }
     if (Now() - SnapLogAt >= 10.0)
     {
@@ -335,6 +355,89 @@ function bool Compatible(int Slot, KFWeapon W)
     return (CompatibleMask(W) & (1 << Slot)) != 0;
 }
 
+function bool Frozen()
+{
+    local KFInventoryManager M;
+    local KFGFxMoviePlayer_Manager Menus;
+    if (Inventory.PendingPairConversion != None) return true;
+    M = KFInventoryManager(LiveManager());
+    if (M != None && M.bServerTraderMenuOpen) return true;
+    Menus = Bridge.PC != None ? Bridge.PC.MyGFxManager : None;
+    return Menus != None && Menus.bMenusOpen && Menus.TraderMenu != None && Menus.CurrentMenu == Menus.TraderMenu;
+}
+
+// The stock dual family W belongs to: the dual itself or a VR pair member.
+function class<KFWeapon> FamilyOf(KFWeapon W)
+{
+    local VRWeaponPair Pair;
+    if (W == None) return None;
+    if (KFWeap_DualBase(W) != None) return W.Class;
+    Pair = class'VRWeaponPair'.static.ForMember(W);
+    if (Pair != None && Pair.StockItem != None) return Pair.StockItem.Class;
+    return None;
+}
+
+function bool IsPairMember(KFWeapon W)
+{
+    return W != None && class'VRWeaponPair'.static.ForMember(W) != None;
+}
+
+// The pistol every loadout starts with (not a pair member, which subclasses it).
+function bool IsStarterPistol(KFWeapon W)
+{
+    return W != None && W.Class == class'KFWeap_Pistol_9mm';
+}
+
+function bool FamilyOwned(class<KFWeapon> F)
+{
+    local int K;
+    for (K = 0; K < SnapItems.Length; ++K)
+        if (OwnedIndex(SnapItems[K]) >= 0 && FamilyOf(SnapItems[K]) == F) return true;
+    return false;
+}
+
+// For hip I: an unassigned pair member that fits (its own family and side
+// first), or with bFamilyOnly only of the hip's remembered family.
+function KFWeapon PairMemberFor(int I, bool bFamilyOnly)
+{
+    local int K, Score, Best;
+    local KFWeapon W, Pick;
+    local VRWeaponPair Pair;
+    Best = -1;
+    for (K = 0; K < SnapItems.Length; ++K)
+    {
+        W = SnapItems[K];
+        if (!IsPairMember(W) || !Compatible(I, W) || IsAssigned(W)) continue;
+        Pair = class'VRWeaponPair'.static.ForMember(W);
+        Score = 0;
+        if (HipFamily[I - 2] != None && FamilyOf(W) == HipFamily[I - 2]) Score += 2;
+        else if (bFamilyOnly) continue;
+        // The left hip draws member 0, the right hip member 1 (DrawFrom).
+        if (Pair.Members[I == 2 ? 0 : 1] == W) Score += 1;
+        if (Score > Best) { Best = Score; Pick = W; }
+    }
+    return Pick;
+}
+
+// For an empty hip that remembers a family: that family's pair member, else
+// its stock dual (which may hang on both hips).
+function KFWeapon FamilyPick(int I)
+{
+    local int K;
+    local KFWeapon W;
+    if (HipFamily[I - 2] == None) return None;
+    W = PairMemberFor(I, true);
+    if (W != None) return W;
+    for (K = 0; K < SnapItems.Length; ++K)
+        if (SnapItems[K].Class == HipFamily[I - 2] && Compatible(I, SnapItems[K])) return SnapItems[K];
+    return None;
+}
+
+function string HipName(int I)
+{
+    return Items[I] != None ? string(Items[I].Class.Name) : "none";
+}
+
 function int AssignedCount(KFWeapon W)
 {
     local int I, Count;
@@ -344,11 +447,16 @@ function int AssignedCount(KFWeapon W)
 
 // An owned weapon this slot takes that has no slot yet. New guns (bought,
 // picked up) find their holster here without the wheel.
-function KFWeapon UnassignedFor(int Slot)
+function KFWeapon UnassignedFor(int Slot, optional bool bNoStarter)
 {
     local int K;
+    // A pair member goes before the starter 9mm at a hip.
+    if ((Slot == 2 || Slot == 3) && !bNoStarter)
+        for (K = 0; K < SnapItems.Length; ++K)
+            if (IsPairMember(SnapItems[K]) && Compatible(Slot, SnapItems[K]) && !IsAssigned(SnapItems[K])) return SnapItems[K];
     for (K = 0; K < SnapItems.Length; ++K)
-        if (Compatible(Slot, SnapItems[K]) && !IsAssigned(SnapItems[K])) return SnapItems[K];
+        if (Compatible(Slot, SnapItems[K]) && !IsAssigned(SnapItems[K])
+            && !(bNoStarter && IsStarterPistol(SnapItems[K]))) return SnapItems[K];
     return None;
 }
 
@@ -667,19 +775,37 @@ function UpdateFitPanel()
 function Reassign()
 {
     local int I, K, N;
+    local class<KFWeapon> F;
+    local string Before;
+    Before = HipName(2) $ "," $ HipName(3);
+    // Each hip remembers the dual family it carries; a family no longer owned
+    // (sold) is forgotten.
+    for (I = 2; I <= 3; ++I)
+    {
+        F = Compatible(I, Items[I]) ? FamilyOf(Items[I]) : None;
+        if (F != None) HipFamily[I - 2] = F;
+        else if (HipFamily[I - 2] != None && !FamilyOwned(HipFamily[I - 2])) HipFamily[I - 2] = None;
+    }
     for (K = 0; K < SLOTS; ++K)
     {
         I = FillOrder[K];
         if (Items[I] != None && !Compatible(I, Items[I])) Items[I] = None;
-        // A dual pistol on both hips gives the right one up to another pistol.
+        // The starter 9mm never keeps a hip a pair member has no slot for.
+        if ((I == 2 || I == 3) && IsStarterPistol(Items[I]) && PairMemberFor(I, false) != None) Items[I] = None;
+        // A dual pistol on both hips gives the right one up to another pistol
+        // (not to the starter 9mm, which would keep it after the pair splits).
         if (I == 3 && Items[I] != None && KFWeap_DualBase(Items[I]) != None && AssignedCount(Items[I]) > 1
-            && UnassignedFor(I) != None) Items[I] = None;
+            && UnassignedFor(I, true) != None) { Items[I] = None; HipFamily[1] = None; }
+        if (Items[I] == None && (I == 2 || I == 3)) Items[I] = FamilyPick(I);
         if (Items[I] == None) Items[I] = UnassignedFor(I);
         // Nothing else for this hip: a dual pistol fills both.
         if (Items[I] == None && (I == 2 || I == 3))
             for (N = 0; N < SnapItems.Length; ++N)
                 if (Compatible(I, SnapItems[N]) && KFWeap_DualBase(SnapItems[N]) != None) { Items[I] = SnapItems[N]; break; }
     }
+    if (Before != (HipName(2) $ "," $ HipName(3)))
+        `log("KF2VR holsters: hips" @ Before @ "->" @ HipName(2) $ "," $ HipName(3)
+            @ "families=" $ HipFamily[0] $ "," $ HipFamily[1],,'KF2VR');
 }
 
 function Update(float DeltaTime)
@@ -1095,6 +1221,8 @@ function bool StowHeld(int Hand, int Slot)
     {
         for (I = 0; I < SLOTS; ++I) if (Items[I] == R.Item) Items[I] = None;
         Items[Slot] = R.Item;
+        // A hip put to another use by hand forgets its old dual family.
+        if (Slot == 2 || Slot == 3) HipFamily[Slot - 2] = FamilyOf(R.Item);
         // The slot it left may take another gun.
         bReassign = true;
     }
