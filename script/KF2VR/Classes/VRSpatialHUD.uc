@@ -154,6 +154,12 @@ var color ReadoutInk, ReadoutMuted, ReadoutRed;
 // Watch phosphor palette: warm lettering and brass bezels to sit in the
 // gunmetal/ember case; teal and blue keep health and armor apart at a glance.
 var color WatchInk, WatchMuted, WatchTrack, WatchHealth, WatchArmor, Brass, Plate;
+// PouchKey builds a long string from object names and reload queries; the
+// display updates up to three times a frame, so the key refreshes at 20 Hz
+// or at once when either hand's weapon changes.
+var transient string ThrottledKey;
+var transient float ThrottledKeyTime;
+var transient KFWeapon ThrottledKeyWeapon[2];
 
 simulated function bool InitializeHUD(VRHandsBridge B)
 {
@@ -1039,6 +1045,7 @@ simulated function UpdateDisplay()
         ClearCapturedPriorityMessages();
     if (ChatPawn != None && ChatPawn != Bridge.Human) ClearWatchChat();
     LastPlacement = WorldInfo.RealTimeSeconds;
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_READ);
     RefreshSource();
     if (VRHUDMovie(SourceMovie) != None) VRHUDMovie(SourceMovie).SyncMapMessages();
     // Ownership transitions are immediate even between the 20 Hz value reads.
@@ -1050,6 +1057,8 @@ simulated function UpdateDisplay()
         ReadValues();
         LastValues = WorldInfo.RealTimeSeconds;
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_READ);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_WATCH);
     if (WatchVisible())
         PlaceWristwatch();
     else
@@ -1057,12 +1066,31 @@ simulated function UpdateDisplay()
         SilenceWatchChat();
         Panels[0].PlacePanel(Bridge.HudStatusPosition, Bridge.HudStatusRotation, Bridge.HudStatusSize, (Bridge.NativeHudMask & 1) != 0);
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_WATCH);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_READOUTS);
     PlaceWeaponReadout(0);
     PlaceWeaponReadout(1);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_READOUTS);
     // Hip/free-hand session mapping can change without an ownership change.
-    Dirty(5, PouchKey());
-    Dirty(12, PouchKey());
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_POUCHKEY);
+    if (class'VRPerfProbe'.default.bLegacyPlacement) { Dirty(5, PouchKey()); Dirty(12, PouchKey()); }
+    else
+    {
+        if (ThrottledKeyWeapon[0] != Ammo[0].Weapon || ThrottledKeyWeapon[1] != Ammo[1].Weapon
+            || WorldInfo.RealTimeSeconds - ThrottledKeyTime >= 0.05 || WorldInfo.RealTimeSeconds < ThrottledKeyTime)
+        {
+            ThrottledKey = PouchKey();
+            ThrottledKeyTime = WorldInfo.RealTimeSeconds;
+            ThrottledKeyWeapon[0] = Ammo[0].Weapon; ThrottledKeyWeapon[1] = Ammo[1].Weapon;
+        }
+        Dirty(5, ThrottledKey);
+        Dirty(12, ThrottledKey);
+    }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_POUCHKEY);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_POUCH);
     PlacePouchCounter();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_POUCH);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_PANELS);
     PlaceTeammateTags();
     // Session values and the wave-notice annunciator live on the watch; full
     // wave notices use the notice panel and the alert strip carries map
@@ -1075,18 +1103,23 @@ simulated function UpdateDisplay()
     if (VRHUDMovie(SourceMovie) != None) VRHUDMovie(SourceMovie).SyncMapMessages();
     // Readiness is independent of wrist visibility. Turning the wrist down
     // must conceal the stats, not restore the flat HUD beneath the eyes.
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_PANELS);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_SOURCE);
     HideSource(0, Panels[0].bReady && StatusFeed != None);
     HideSource(1, Panels[0].bReady
         && (Ammo[0].Weapon == None || Panels[1].bReady)
         && (Ammo[1].Weapon == None || Panels[2].bReady));
     HideSource(2, bSessionSupported);
     HideBossSource(bBossActive);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_SOURCE);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD_MARKERS);
     if (CommandoHealthbars != None) CommandoHealthbars.UpdateHealthbars();
     if (ZedMarkers != None) ZedMarkers.UpdateMarkers();
     Bridge.LockSource = LockOnWeapon();
     if (LockOnMarkers != None) LockOnMarkers.UpdateMarkers();
     UpdateDamagePopups();
     if (RackEmUp != None) RackEmUp.Update();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD_MARKERS);
 }
 
 // The perk's Rack 'em Up / Rhythm Method counter, as pushed to the HUD movie.

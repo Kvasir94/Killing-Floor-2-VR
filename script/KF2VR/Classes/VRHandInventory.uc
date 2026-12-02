@@ -2217,13 +2217,19 @@ function PlaceAll()
     Bridge.Arms.ForceUpdate(true);
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PA_ARMS);
     class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PA_TAIL);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_SELECT);
     if (Input != None) Input.PlaceSelectors();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_SELECT);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_RELOAD);
     if (Input != None && Input.Reloads != None) Input.Reloads.PlaceVisuals();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_RELOAD);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_OTHER);
     if (Input != None && Input.Reloads != None && Input.Reloads.Secondary != None)
         Input.Reloads.Secondary.PlaceVisuals();
     if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
     if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
     if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_OTHER);
     bPlacing = false;
     PlacedRealTime = Bridge.WorldInfo.RealTimeSeconds;
     PlacedLeft = Bridge.LeftPosition; PlacedRight = Bridge.RightPosition; PlacedHead = Bridge.HeadPosition;

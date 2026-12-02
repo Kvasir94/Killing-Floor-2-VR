@@ -7,7 +7,7 @@
 // [KF2VR.VRPerfProbe] bDisabled=true in KFGame.ini turns it off.
 class VRPerfProbe extends Object config(Game);
 
-const NUM = 40;
+const NUM = 56;
 const TICK = 0;
 const NATIVEHANDS = 1;
 const TICKPRE = 2;
@@ -46,6 +46,17 @@ const TEXT_T = 33;
 const BODYSLOTS = 34;
 const IN_BRANCH = 35;
 const LATESKIP = 36;
+const HUD_READ = 40;
+const HUD_WATCH = 41;
+const HUD_READOUTS = 42;
+const HUD_POUCHKEY = 43;
+const HUD_POUCH = 44;
+const HUD_PANELS = 45;
+const HUD_SOURCE = 46;
+const HUD_MARKERS = 47;
+const TAIL_SELECT = 48;
+const TAIL_RELOAD = 49;
+const TAIL_OTHER = 50;
 
 var config bool bDisabled;
 // A/B switch for the bound-hand SetFOV(0) that ran on every placement.
@@ -212,4 +223,20 @@ defaultproperties
     Names(37)="Spare37"
     Names(38)="Spare38"
     Names(39)="Spare39"
+    Names(40)="HUD.Read"
+    Names(41)="HUD.Watch"
+    Names(42)="HUD.Readouts"
+    Names(43)="HUD.PouchKey"
+    Names(44)="HUD.PouchCounter"
+    Names(45)="HUD.Panels"
+    Names(46)="HUD.Source"
+    Names(47)="HUD.Markers"
+    Names(48)="Tail.Selectors"
+    Names(49)="Tail.ReloadVisuals"
+    Names(50)="Tail.Other"
+    Names(51)="Spare51"
+    Names(52)="Spare52"
+    Names(53)="Spare53"
+    Names(54)="Spare54"
+    Names(55)="Spare55"
 }
