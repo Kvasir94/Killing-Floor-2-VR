@@ -25,6 +25,7 @@ const KNIFE_SLOT = 5;
 const GRENADE_SLOT = 6;
 // HOLSTER FIT only: the ammo pouches (VRHandsBridge.AmmoPouchPosition).
 const POUCH_SHARED = 7;
+const POUCH_LEFT = 8;
 const POUCH_RIGHT = 9;
 // Where a slot hangs (VRHandsBridge.HolsterFitAnchors).
 const ANCHOR_BODY = 0;
@@ -642,7 +643,7 @@ function int DropAnchor(int Hand, int Slot)
 // placing. Buttons must be seen up once: the menu click is still held.
 function PlacementInput(int Hand, bool Trigger, bool Cancel, bool Grip)
 {
-    local int A;
+    local int A, Slot;
     local vector At, Offset;
     local quat Q;
     if (!Placing() || Hand < 0 || Hand > 1) return;
@@ -668,10 +669,19 @@ function PlacementInput(int Hand, bool Trigger, bool Cancel, bool Grip)
     Offset = QuatRotateVector(QuatInvert(Q), Bridge.PalmPosition(Hand) - At);
     // The shared pouch sits on the body's centre line unless clearly off it.
     if (PlacingSlot == POUCH_SHARED && Abs(Offset.Y) <= PouchCentreSnap) Offset.Y = 0;
-    Bridge.SetHolsterFit(PlacingSlot, Offset,
+    // Mirrored akimbo pouches are one pair: the hip a pouch is put on names
+    // it, whichever row was picked. Either palm carries the stand-in, so a
+    // "left" pouch put on the right hip used to cross the pair, and each gun's
+    // magazine and hip loader then sat on the opposite hip. Body frame +Y is
+    // the right. SEPARATE keeps each row's own placement as chosen.
+    Slot = PlacingSlot;
+    if (!Bridge.bSeparateAkimboPouches && A == ANCHOR_BODY
+        && (Slot == POUCH_LEFT || Slot == POUCH_RIGHT) && Abs(Offset.Y) > 1)
+        Slot = Offset.Y < 0 ? POUCH_LEFT : POUCH_RIGHT;
+    Bridge.SetHolsterFit(Slot, Offset,
         QuatToRotator(QuatProduct(QuatInvert(Q), QuatFromRotator(HandRotation(Hand)))),
         A, PlaceScale);
-    if (!Bridge.bSeparateAkimboPouches) Bridge.MirrorAkimboPouch(PlacingSlot);
+    if (!Bridge.bSeparateAkimboPouches) Bridge.MirrorAkimboPouch(Slot);
     Inventory.Pulse(Hand);
     if (Bridge.PC != None) Bridge.PC.ClientMessage("Holster saved.");
     EndPlacement(false);

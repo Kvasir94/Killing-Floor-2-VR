@@ -78,8 +78,12 @@ function int PouchHand(int Hand)
     // its other hand has one. Their persistent ammo displays must still
     // occupy different hips. An active free-hand feed keeps its real pickup
     // anchor; this presentation rule never relocates an interaction target.
+    // A feed can take ammunition only with a free opposite hand: a session
+    // that merely owns this gun (an akimbo pistol's rack after its hip load)
+    // must not move its magazine onto the other gun's pouch, which left this
+    // hip empty while the other gun still waited for its own load.
     if (R != None && Other != None && Other != R
-        && !(Owner.bActive && Owner.Runtime == R)
+        && !(Owner.bActive && Owner.Runtime == R && Owner.HandFree(1 - Hand, false))
         && !(Owner.Secondary != None && Owner.Secondary.bActive && Owner.Secondary.Gun == R.Item)) return Hand;
     return 1 - Hand;
 }
