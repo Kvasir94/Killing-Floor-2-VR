@@ -17,6 +17,10 @@ var bool bUpdating, bPlacing, bShuttingDown, bDiagnostic;
 // weapon's SetPosition and once more before rendering; a pass in the same
 // frame with identical tracking and pawn pose would repeat identical work.
 var transient float PlacedRealTime;
+// Real time of the last native late PlaceAll. Only the last pass before
+// rendering is ever drawn, so the simulation tick's passes skip pure visuals
+// while late passes are arriving.
+var transient float LatePlaceTime;
 var transient vector PlacedLeft, PlacedRight, PlacedHead, PlacedPawn;
 var transient rotator PlacedLeftRot, PlacedRightRot, PlacedBody, PlacedPawnRot;
 // Network clients do not own inventory. Pawn.Weapon is never replicated
@@ -2080,6 +2084,14 @@ function ReleaseWorldGrab(int Hand, optional bool bCancel)
 }
 
 // True when a late placement would repeat this frame's last pass exactly.
+function bool TickVisualsRedundant()
+{
+    local float Now;
+    if (class'VRPerfProbe'.default.bLegacyPlacement || !Bridge.bPerfInTick) return false;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    return Now >= LatePlaceTime && Now - LatePlaceTime < 0.1;
+}
+
 function bool LatePlacementCurrent()
 {
     if (class'VRPerfProbe'.default.bLegacyPlacement || bPlacing || Registry == None || Registry.Human == None) return false;
@@ -2220,17 +2232,21 @@ function PlaceAll()
     class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_SELECT);
     if (Input != None) Input.PlaceSelectors();
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_SELECT);
-    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_RELOAD);
-    if (Input != None && Input.Reloads != None) Input.Reloads.PlaceVisuals();
-    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_RELOAD);
-    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_OTHER);
-    if (Input != None && Input.Reloads != None && Input.Reloads.Secondary != None)
-        Input.Reloads.Secondary.PlaceVisuals();
-    if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
-    if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
-    if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
-    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_OTHER);
+    if (!TickVisualsRedundant())
+    {
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_RELOAD);
+        if (Input != None && Input.Reloads != None) Input.Reloads.PlaceVisuals();
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_RELOAD);
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_OTHER);
+        if (Input != None && Input.Reloads != None && Input.Reloads.Secondary != None)
+            Input.Reloads.Secondary.PlaceVisuals();
+        if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
+        if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
+        if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_OTHER);
+    }
     bPlacing = false;
+    if (!Bridge.bPerfInTick) LatePlaceTime = Bridge.WorldInfo.RealTimeSeconds;
     PlacedRealTime = Bridge.WorldInfo.RealTimeSeconds;
     PlacedLeft = Bridge.LeftPosition; PlacedRight = Bridge.RightPosition; PlacedHead = Bridge.HeadPosition;
     PlacedLeftRot = Bridge.LeftRotation; PlacedRightRot = Bridge.RightRotation; PlacedBody = Bridge.BodyRotation;

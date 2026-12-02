@@ -201,6 +201,9 @@ var VRMagazineAuthority MagazineAuthority;
 var bool bSpatialHUDInitFailed;
 // Test-build profiler: set while the root bridge runs its own Tick body.
 var transient bool bPerfInTick;
+// Real time of the last HUD update from native late placement. While those
+// run, the simulation tick's own HUD update is never seen and is skipped.
+var transient float LateHudTime;
 var int NativeGripActiveMask, NativeTriggerActiveMask, NativeButtonActiveMask;
 var int ArmedButtons;
 var int LatchedXAction;
@@ -3679,6 +3682,9 @@ simulated function UpdateSpatialHUD()
 {
     HudWeaponMask = int(GetHUDWeapon(0) != None) | (int(GetHUDWeapon(1) != None) << 1);
     if (SpatialHUD == None) return;
+    if (!bPerfInTick) LateHudTime = WorldInfo.RealTimeSeconds;
+    else if (!class'VRPerfProbe'.default.bLegacyPlacement && WorldInfo.RealTimeSeconds >= LateHudTime
+        && WorldInfo.RealTimeSeconds - LateHudTime < 0.1) return;
     class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD);
     SpatialHUD.UpdateDisplay();
     class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.HUD);
