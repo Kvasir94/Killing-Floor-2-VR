@@ -124,7 +124,7 @@ function bool Hovered(KFWeapon W, int GunHand)
         && (Owner.IdleZoneMask & (1 << Hand)) != 0;
     return Owner.Gun == W && Owner.ZoneStep == 1 && Owner.bInZone
         && Owner.HandFree(Hand, false)
-        && !Owner.InputOwner.PouchContactPreferred(Hand, Owner.BeltPositionFor(Hand), Owner.BeltRadius);
+        && !Owner.InputOwner.PouchContactPreferred(Hand, Owner.BeltPositionFor(Hand), Owner.BeltRadiusFor(Hand));
 }
 
 function Prepare(int Hand, KFWeapon W)
