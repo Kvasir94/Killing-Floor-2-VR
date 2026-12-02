@@ -438,7 +438,9 @@ defaultproperties
     ContactGrace=0.3
     RubStep=2.0
     RubWindow=0.3
-    RackStroke=6.0
+    // Session 20261202-145314: every rack on the other gun covered 6-19 UU;
+    // strokes of 5.9-6.5 UU in 0.025-0.05 s were lost by a hair.
+    RackStroke=5.0
     RearHold=0.08
     ArmDelay=0.3
     SeparateGap=2.0
@@ -449,7 +451,7 @@ defaultproperties
     // touching guns from racking themselves.
     HipContact=0.06
     StrokeWindow=0.4
-    MinContact=0.03
+    MinContact=0.02
     GunRackReach=7
     PalmRackReach=10
     LatchClear=12

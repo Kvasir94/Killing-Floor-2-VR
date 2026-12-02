@@ -129,6 +129,13 @@ var float ChestRadius, ChestFront, ChestHalfArc, ChestHalfHeight, ChestInside;
 var vector ChestPointLocal[8];
 var float ChestSampleAt[2], ChestInPeak[2], ChestInPeakAt[2], ChestSlideAtPeak[2], ChestEntrySlide[2];
 var float ChestSlideRatio, ChestJudgeWindow, ChestSpeedScale, ChestApproach, ChestPeakHold;
+// Two guns knocked in the same frame: the second reload's magazine removal
+// was refused (magazine-removal-unavailable) and that gun lost its magazine
+// for the whole reload. 30 ms apart both started cleanly, so a reload
+// dispatched within DispatchSpacing of the other hand's waits that long.
+var float DispatchSpacing;
+var float LastDispatchAt[2], QueuedDispatchAt[2];
+var VRWeaponRuntime QueuedDispatch[2];
 // CHEST ZONE placement (as HOLSTER FIT): the zone's front centre rides the
 // placing hand's palm, up and down and forward and back; the sticks size it;
 // the trigger saves. ChestPlaceShift is the shift from the default place.
@@ -813,6 +820,14 @@ function Update(float DeltaTime)
     LastInputTime = Now;
     if (!ContextValid()) { Cancel(); return; }
     if (++InputSample == MaxInt) InputSample = 1;
+    for (Hand = 0; Hand < 2; ++Hand)
+        if (QueuedDispatch[Hand] != None && Now >= QueuedDispatchAt[Hand])
+        {
+            if (QueuedDispatch[Hand].Item != None && !QueuedDispatch[Hand].Item.bDeleteMe
+                && QueuedDispatch[Hand].PrimaryHand == Hand)
+                DispatchReload(QueuedDispatch[Hand], Hand);
+            QueuedDispatch[Hand] = None;
+        }
     UpdateSelection(InputDelta);
     NativeFocusRequested = int(IsSelectorOpen(0) || IsSelectorOpen(1));
     PhysicalCrouch.Update(Bridge, InputDelta);
@@ -2213,8 +2228,10 @@ function StrikeEject(VRWeaponRuntime R, int Hand)
     // The real chest stops the controller, often short of the zone: 37 of
     // 40 refused knocks crept in at 0-57 after the swing had already ended.
     // A gun brought fast to within ChestApproach of the surface counts as on
-    // it, judged by its recent inward peak.
-    bChest = Near <= 0 || (Near <= ChestApproach && ChestInPeak[Hand] >= Need);
+    // it, judged by its recent inward peak. That approach asks half again the
+    // need: at the need itself, guns merely raised to the chest dropped
+    // magazines (2026-12-02 headset test); real knocks land at 300 and up.
+    bChest = Near <= 0 || (Near <= ChestApproach && ChestInPeak[Hand] >= Need * 1.5);
     bWasChest = bAtChest[Hand] != 0;
     if (bChest && !bWasChest)
     {
@@ -2653,6 +2670,20 @@ function UpdateMuzzleMarks()
 
 function DispatchReload(VRWeaponRuntime R, int Hand)
 {
+    local float Now;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    if (Hand >= 0 && Hand < 2)
+    {
+        if (QueuedDispatch[Hand] == None && Now >= LastDispatchAt[1 - Hand]
+            && Now - LastDispatchAt[1 - Hand] < DispatchSpacing)
+        {
+            QueuedDispatch[Hand] = R;
+            QueuedDispatchAt[Hand] = LastDispatchAt[1 - Hand] + DispatchSpacing;
+            `log("KF2VR_RELOAD_PRESS hand=" $ Hand @ "queued-after-other-hand delay=" $ (QueuedDispatchAt[Hand] - Now));
+            return;
+        }
+        LastDispatchAt[Hand] = Now;
+    }
     // Names the pressing controller and the gun it reloads, so a reported
     // cross-hand press can be read from the session log.
     if (R != None && R.Item != None)
@@ -3041,8 +3072,9 @@ defaultproperties
     // it presses into it (68 degrees off the surface's normal): the chest is
     // seldom touched by accident, and a slap that sweeps down it still counts.
     ChestSlideRatio=1.6
-    ChestApproach=2.5
-    ChestPeakHold=0.25
+    DispatchSpacing=0.06
+    ChestApproach=2.0
+    ChestPeakHold=0.2
     ChestSpeedScale=1.5
     ChestJudgeWindow=0.15
     // The chest: a curve 20 UU in radius whose front is 10 UU ahead of the
