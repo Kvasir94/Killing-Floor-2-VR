@@ -128,7 +128,7 @@ var float ChestRadius, ChestFront, ChestHalfArc, ChestHalfHeight, ChestInside;
 // the surface, taking the best inward peak seen.
 var vector ChestPointLocal[8];
 var float ChestSampleAt[2], ChestInPeak[2], ChestInPeakAt[2], ChestSlideAtPeak[2], ChestEntrySlide[2];
-var float ChestSlideRatio, ChestJudgeWindow, ChestSpeedScale;
+var float ChestSlideRatio, ChestJudgeWindow, ChestSpeedScale, ChestApproach, ChestPeakHold;
 // CHEST ZONE placement (as HOLSTER FIT): the zone's front centre rides the
 // placing hand's palm, up and down and forward and back; the sticks size it;
 // the trigger saves. ChestPlaceShift is the shift from the default place.
@@ -2204,13 +2204,17 @@ function StrikeEject(VRWeaponRuntime R, int Hand)
     // chest moves along the surface, and a part coming over the zone's edge
     // never counts.
     Near = SampleChestEntry(R, Hand, Root, Axis, Inward, Slide);
-    bChest = Near <= 0;
     // A gun swept along the chest brushes it at 100 or so; deliberate knocks
     // in the logs land at 270 and up, so the chest asks half again the knock
     // speed.
     Need = class'VRHandsBridge'.static.KnockValue(Bridge.KnockSpeed, 110) * ChestSpeedScale;
-    if (Inward >= ChestInPeak[Hand] || Now - ChestInPeakAt[Hand] > 0.15)
+    if (Inward >= ChestInPeak[Hand] || Now - ChestInPeakAt[Hand] > ChestPeakHold)
     { ChestInPeak[Hand] = Inward; ChestSlideAtPeak[Hand] = Slide; ChestInPeakAt[Hand] = Now; }
+    // The real chest stops the controller, often short of the zone: 37 of
+    // 40 refused knocks crept in at 0-57 after the swing had already ended.
+    // A gun brought fast to within ChestApproach of the surface counts as on
+    // it, judged by its recent inward peak.
+    bChest = Near <= 0 || (Near <= ChestApproach && ChestInPeak[Hand] >= Need);
     bWasChest = bAtChest[Hand] != 0;
     if (bChest && !bWasChest)
     {
@@ -3036,7 +3040,9 @@ defaultproperties
     // A chest knock may slide along the surface at most 2.5 times as fast as
     // it presses into it (68 degrees off the surface's normal): the chest is
     // seldom touched by accident, and a slap that sweeps down it still counts.
-    ChestSlideRatio=1.2
+    ChestSlideRatio=1.6
+    ChestApproach=2.5
+    ChestPeakHold=0.25
     ChestSpeedScale=1.5
     ChestJudgeWindow=0.15
     // The chest: a curve 20 UU in radius whose front is 10 UU ahead of the
