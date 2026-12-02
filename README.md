@@ -121,7 +121,7 @@ restores its temporary game-folder deployment when cleanup completes.
 
 [MIT](LICENSE) covers original KF2-VR contributions. Game, SDK, Workshop and
 Valve assets retain their owners' terms. Source archives omit local data, game-derived binary packages and assets
-with unresolved provenance. The public playable ZIP is a separate artifact that includes
+with unresolved provenance, except the generated weapon contact catalog header the adapter compiles in. The public playable ZIP is a separate artifact that includes
 game-derived packages; its redistribution review remains unresolved, as disclosed
 in the release notes. Public availability does not establish rights clearance.
 See [PROVENANCE](docs/PROVENANCE.md)

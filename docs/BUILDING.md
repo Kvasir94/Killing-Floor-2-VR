@@ -83,16 +83,17 @@ ctest --test-dir build/native -C Release --output-on-failure
 ```
 
 The embedded bell WAVs are included with their CC0 provenance notice. The
-current RAVEN-7 generated material atlas is also included. No game-derived mesh/package is included.
+current RAVEN-7 generated material atlas is also included. No game-derived package is included;
+the one game-derived source file is the weapon contact catalog below.
 
 Without MinHook/OpenXR, CMake skips the adapter DLL and still builds eligible
 CPU tests. Passing those tests does not mean the adapter DLL was built.
 
-The weapon contact catalog (`native/adapter/WeaponBlockSurfaceCatalog.h`) is
-generated from stock weapon meshes and is not part of the public source. The
-adapter DLL needs it: generate it from your own game install with
-`tools/author_weapon_block_surfaces.py` before building the adapter. Without it,
-CMake skips that one CPU test.
+The weapon contact catalog (`native/adapter/WeaponBlockSurfaceCatalog.h`, about
+69 MB) is included ready to build. It holds contact surfaces generated from the
+stock weapon and pickup meshes, used for blocking with held guns, thrown weapon
+hits and world gun contact, and the adapter DLL compiles it in. Use it as is;
+`tools/author_weapon_block_surfaces.py` only documents its format.
 
 ## Scripts, assets and playable packaging
 

@@ -11,13 +11,13 @@ if(NOT WIN32 OR NOT KF2VR_HAVE_OPENXR OR NOT EXISTS "${PROJECT_SOURCE_DIR}/third
   message(STATUS "kf2vr_adapter: MinHook/OpenXR not vendored; skipping the proxy DLL. Tests still build.")
 endif()
 
-# The weapon contact catalog is generated from stock game meshes and is not in
-# public source exports; regenerate it with tools/author_weapon_block_surfaces.py.
+# The weapon contact catalog is generated from stock game meshes; it is tracked
+# and included in public source exports.
 set(KF2VR_HAVE_WEAPON_CATALOG OFF)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/WeaponBlockSurfaceCatalog.h")
   set(KF2VR_HAVE_WEAPON_CATALOG ON)
 elseif(KF2VR_ADAPTER_DLL)
-  message(FATAL_ERROR "native/adapter/WeaponBlockSurfaceCatalog.h is missing; generate it from your game install with tools/author_weapon_block_surfaces.py")
+  message(FATAL_ERROR "native/adapter/WeaponBlockSurfaceCatalog.h is missing; it ships with the source, so restore it from the repository or source archive")
 endif()
 
 if(KF2VR_ADAPTER_DLL)

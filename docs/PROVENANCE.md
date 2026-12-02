@@ -11,6 +11,7 @@ No legal clearance of game-derived assets is claimed by this source export.
 | MinHook/HDE | Pinned source included in the curated export with upstream BSD-style/HDE notices; hashes in third_party/VERSIONS.md |
 | CPython/Microsoft components | Not in source export; playable packages retain upstream notices/licences |
 | KF2/SDK binaries and extracted/derived meshes, textures and packages | Excluded; obtain game/SDK locally under their terms |
+| Weapon contact catalog (`native/adapter/WeaponBlockSurfaceCatalog.h`) | Included: generated contact surfaces from stock weapon/pickup meshes, compiled into the adapter DLL; no clearance claimed |
 | Source/TF2 and other third-party content | No extracted assets included; code tools do not convey asset rights |
 | Steam Workshop content/server/SteamCMD | Excluded; downloaded separately when requested |
 | RAVEN-7 current atlas | Original AI-generated material source included; no game texture extraction |
