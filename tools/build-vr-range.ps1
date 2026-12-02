@@ -9,6 +9,7 @@ $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'build-lock.ps1')
 . (Join-Path $PSScriptRoot 'editor-bridge.ps1')
+. (Join-Path $PSScriptRoot 'script-sources.ps1')
 $output=Join-Path $root 'build/range'
 $map=Join-Path $output 'KF-VRRange.kfm'
 $recordFile=Join-Path $output 'build.json'
@@ -40,7 +41,7 @@ try {
     if(-not $buildLocked){throw 'Another checkout build is active.'}
     try {$locked=$mutex.WaitOne(0)} catch [Threading.AbandonedMutexException] {$locked=$true}
     if(-not $locked){throw 'Another SDK/development operation is active.'}
-    if(Get-Process KFEditor,KFGame,KFServer -ErrorAction SilentlyContinue){throw 'Close KF2 and its editor before building the range.'}
+    if((Get-KF2VRSharedProcesses).Count){throw 'Close KF2 and its editor before building the range.'}
     & cmake -S (Join-Path $root 'native/tools/rangemap') -B (Join-Path $root 'build/range-map-bridge') -A x64
     if($LASTEXITCODE -ne 0){throw 'Range save bridge configuration failed.'}
     & cmake --build (Join-Path $root 'build/range-map-bridge') --config Release --parallel 2

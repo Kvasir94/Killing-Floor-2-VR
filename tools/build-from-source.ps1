@@ -71,6 +71,8 @@ try {
     }
     # Each SDK/native builder obtains the shared lease itself; do not retain it
     # across child processes, which would deadlock against this parent.
+    # The VR range map is packaged with every build (build-kf2vr.ps1 builds it the same way).
+    Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-vr-range.ps1','-GameRoot',$GameRoot)
     Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-hand-assets.ps1','-GameRoot',$GameRoot,'-Blender',$Blender,'-TimeoutSeconds','600')
     Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-multiplayer-native.ps1','-CMake',$CMake)
     Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-multiplayer-scripts.ps1','-GameRoot',$GameRoot,'-IncludeVRClient')
