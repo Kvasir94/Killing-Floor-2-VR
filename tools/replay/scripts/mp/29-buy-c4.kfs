@@ -1,0 +1,22 @@
+# Dedicated server: a C4 bought from the trader reaches the owner's inventory
+# and draws (issue #29: the C4 purchase delivered nothing). The Solo repro
+# was a demo carry-weight artefact; this checks a normal online loadout.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/29-buy-c4.kfs --candidate <release>
+setup map=KF-Outpost timeout=150 autoshot=off
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+do ready
+dosh 10000
+wait until dosh > 5000 timeout 5s
+log count(KFWeap_Thrown_C4) dosh
+buy KFGameContent.KFWeap_Thrown_C4
+wait 3s
+log count(KFWeap_Thrown_C4) dosh R.held L.held
+expect count(KFWeap_Thrown_C4) > 0 within 3s
+draw right KFGameContent.KFWeap_Thrown_C4 timeout 15
+expect R.held == KFWeap_Thrown_C4 within 2s
+log R.held R.ammo R.srv_ammo R.srv_weapon
+end

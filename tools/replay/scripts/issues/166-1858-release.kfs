@@ -1,0 +1,37 @@
+# Issue #166: the 1858 "flips to a different orientation" as it leaves the
+# hand, on any drop or throw from the right hand. The starter dual 1858 gives
+# paired members (VRWeap_Paired1858), which found no world rig. Draw the dual
+# (the runner's draw fills both hands with a stock dual, as the starter pair
+# does), drop the right member and log the world gun's orientation as it
+# leaves the hand and once it lands, beside a single SW500 as the control.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/166-1858-release.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Revolver_DualRem1858,KFGameContent.KFWeap_Revolver_SW500
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+default weapon=KFGameContent.KFWeap_Revolver_DualRem1858
+draw right $weapon
+log L.held R.held
+do ready
+pose right body offset (45, 5, -12) rot (0, -20, 0) over 0.3s
+look yaw=10 pitch=-20 over 0.3s
+wait 0.5s
+shot held pose
+log R.held
+hold right grip
+wait 0.2s
+release right grip
+wait 0.03s
+shot released pose
+log nearest(VRWorldDropGun).class nearest(VRWorldDropGun).yaw nearest(VRWorldDropGun).pitch nearest(VRWorldDropGun).roll
+wait 0.12s
+shot falling pose
+wait 2s
+log nearest(VRWorldDropGun).yaw nearest(VRWorldDropGun).pitch nearest(VRWorldDropGun).roll nearest(VRWorldDropGun).z
+look at nearest(VRWorldDropGun) over 0.4s
+wait 0.5s
+shot landed pose
+end

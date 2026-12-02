@@ -1,0 +1,69 @@
+# Issue #235 and the glove review: how the gloves, bare fingers and wrist panel
+# are lit in the game. Both hands are held up to the eye, backs then palms,
+# then the watch face, facing three ways at the spawn, so
+# the same views can be captured before and after a material or map change.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/235-hands-material-view.kfs --candidate <release> --weapons 9mm --wait 1800
+setup map=KF-Outpost timeout=240 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define backs {
+    pose left body offset (32, -10, -4) rot (0, 20, -80) over 0.4s &
+    pose right body offset (34, 10, -4) rot (0, -20, 80) over 0.4s
+    sync
+}
+define palms {
+    pose left body offset (32, -10, -6) rot (0, 20, 100) over 0.4s &
+    pose right body offset (34, 10, -6) rot (0, -20, -100) over 0.4s
+    sync
+}
+define watch-face {
+    pose left body offset (30, -6, -10) rot (0, 40, -70) over 0.4s &
+    pose right body offset (40, 18, -24) rot (0, 0, 0) over 0.4s
+    sync
+}
+define under-wrist {
+    pose left body offset (30, -4, -4) rot (-10, 60, 110) over 0.4s
+}
+define outer-arm {
+    pose left body offset (34, -2, -6) rot (0, -50, -60) over 0.4s
+}
+define views(tag) {
+    do backs
+    wait 1s
+    shot $tag-backs pose
+    do palms
+    wait 1s
+    shot $tag-palms pose
+    do watch-face
+    wait 1s
+    shot $tag-watch pose
+    # The watch's four health lamps: one per started quarter.
+    log health
+    do under-wrist
+    wait 1s
+    shot $tag-under pose
+    do outer-arm
+    wait 1s
+    shot $tag-outer pose
+}
+
+do ready
+wait 2s
+look yaw=0 pitch=0 over 0.3s
+do views(ahead)
+look yaw=-90 pitch=0 over 0.5s
+do views(left)
+look yaw=180 pitch=0 over 0.6s
+do views(behind)
+look yaw=0 pitch=0 over 0.6s
+# A gun in the right hand, the left on it: the grip the black-glove capture showed.
+draw right $weapon
+do ready
+wait 1.5s
+shot gun-ready pose
+pose right body offset (36, 6, -8) rot (0, -10, 20) over 0.4s
+wait 1s
+shot gun-raised pose
+wait 0.5s
+end

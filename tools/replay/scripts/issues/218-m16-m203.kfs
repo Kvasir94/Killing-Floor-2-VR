@@ -1,0 +1,63 @@
+# Issue #218 (M16 M203: no foregrip grip, and the M203 can't be loaded with
+# grenades). Manual reloads, Standard ammo. Take the support grip at the
+# sampled zone and along the M203 fore end, fire the grenade from the support
+# hand's own trigger (R59), and open the reload with the empty trigger (R7).
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/218-m16-m203.kfs \
+#     --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=200 autoshot=on res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_AssaultRifle_M16M203
+do ready
+log dist(R.support, R.trigger)
+move left to R.support speed 90 tol 3 timeout 4 align
+hold left grip
+wait 0.4s
+log L.supports
+shot support-zone pose
+release left grip
+wait 0.3s
+# Along the M203 fore end: 6 and 12 cm forward of the sampled support.
+move left to R.support offset (6, 0, 0) in gun speed 90 tol 2 timeout 4
+hold left grip
+wait 0.4s
+log L.supports
+expect L.supports == KFWeap_AssaultRifle_M16M203
+shot foregrip-6cm pose
+release left grip
+wait 0.3s
+move left to R.support offset (12, 0, 0) in gun speed 90 tol 2 timeout 4
+hold left grip
+wait 0.4s
+log L.supports
+expect L.supports == KFWeap_AssaultRifle_M16M203
+shot foregrip-12cm pose
+release left grip
+wait 0.3s
+do ready
+log R.ammo2 R.reserve2
+trace R.ammo2 R.reserve2 R.reloading2 R.stage2 reload.step2 R.anim every 0.2s for 60s
+# R59: the support hand on the M203 fore end fires it with its own trigger.
+move left to R.support offset (6, 0, 0) in gun speed 90 tol 2 timeout 4
+hold left grip
+wait 0.4s
+expect L.supports == KFWeap_AssaultRifle_M16M203
+press left trigger 60ms
+wait 1.5s
+expect R.ammo2 == 0
+log R.reloading2 reload.step2 R.anim
+# Empty M203 trigger, Manual (EMPTY TRIGGER RELOADS on): that press is the
+# M203's X/A (R7), so its reload opens.
+wait until R.state == Active timeout 8s soft
+press left trigger 60ms
+wait 0.8s
+log R.reloading2 R.stage2 reload.step2
+expect R.reloading2 == true
+release left grip
+wait 0.3s
+do follow-secondary(left, R)
+log R.ammo2 R.reserve2 R.reloading2
+expect R.ammo2 > 0 within 3s
+end

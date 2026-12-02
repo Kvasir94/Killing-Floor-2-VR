@@ -9,7 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
-from generate_reload_props import DEFAULT_RIGS, RIDING_ROUNDS, WHOLE_MESH_PROPS
+from generate_reload_props import DEFAULT_RIGS, HINT_ONLY_RIGS, RIDING_ROUNDS, WHOLE_MESH_PROPS
+from generate_tool_holograms import RIGS as TOOL_RIGS
 
 ROOT = Path(__file__).resolve().parents[1]
 UMODEL_SHA256 = "13502E5A4D8F6B5F32252AFEBD6360F7302CCFACCF6B8DDA65BEFF0BE2D364A0"
@@ -39,7 +40,8 @@ def export_inputs(game_root, umodel, *, root=ROOT):
     reload_extras = tuple(sorted({spec[key] for spec in RIDING_ROUNDS.values()
                                  for key in ('psa', 'mesh') if key in spec}))
     destinations = tuple(dict.fromkeys(tuple(DEFAULT_RIGS) + (HAND_RIG,) + SKIN_TEXTURES +
-                                      MACE_INPUTS + reload_extras + tuple(WHOLE_MESH_PROPS.values())))
+                                      MACE_INPUTS + reload_extras + tuple(WHOLE_MESH_PROPS.values()) +
+                                      tuple(HINT_ONLY_RIGS) + tuple(TOOL_RIGS)))
     for name in destinations:
         if not (root / name).resolve().is_relative_to(root):
             raise ValueError("Asset destination escapes the checkout.")

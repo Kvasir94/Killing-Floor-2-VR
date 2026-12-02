@@ -1,0 +1,21 @@
+# Dedicated server: a Deagle bought from the trader reaches the owner's
+# inventory and can be drawn (checks whether online grants of a class the
+# pawn did not spawn with replicate to the owner).
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+do ready
+dosh 10000
+wait until dosh > 5000 timeout 5s
+buy KFGameContent.KFWeap_Pistol_Deagle
+wait 3s
+log count(KFWeap_Pistol_Deagle) count(KFWeap_Pistol_DualDeagle) R.held L.held
+expect count(KFWeap_Pistol_Deagle) > 0 within 3s
+buy KFGameContent.KFWeap_AssaultRifle_SCAR
+wait 3s
+log count(KFWeap_AssaultRifle_SCAR)
+expect count(KFWeap_AssaultRifle_SCAR) > 0 within 3s
+end

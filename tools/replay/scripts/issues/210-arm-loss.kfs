@@ -1,0 +1,32 @@
+# Issue #210 (Solo): experimental arm loss, logic check.
+# 1. Rifle hits on a living Scrake's right forearm take the arm off (weapons
+#    may take a strong Zed's arm) and the arm is played while the Scrake lives.
+setup map=KF-Outpost timeout=200 autoshot=off stall=0 res=1280x720
+set bExperimentalFeatures=True bLivingArmLoss=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+# The replay profile runs low gore; arm loss needs stock gore at High.
+console set KFGoreManager DesiredGoreLevel 0
+spawn scrake dist 250 yaw 60
+wait 1.5s
+look at nearest(KFPawn_ZedScrake) over 0.5s
+shot before
+repeat until nearest(KFPawn_ZedScrake).gore > 0 max 12 {
+    hurt KFPawn_ZedScrake zone rforearm damage 40
+    wait 0.3s
+    log nearest(KFPawn_ZedScrake).health nearest(KFPawn_ZedScrake).gore
+}
+wait 0.5s
+log nearest(KFPawn_ZedScrake).health nearest(KFPawn_ZedScrake).gore nearest(KFPawn_ZedScrake).gore_mesh
+shot arm-off
+expect nearest(KFPawn_ZedScrake).gore > 0
+expect nearest(KFPawn_ZedScrake).health > 0
+expect log /KF2VR_ARMLOSS action=injured pawn=KFPawn_ZedScrake/
+expect log /KF2VR_ARMLOSS action=played pawn=KFPawn_ZedScrake/
+# Replay Zeds are passive practice targets, so blocked blows need the headset.
+wait 3s
+shot after
+log nearest(KFPawn_ZedScrake).health nearest(KFPawn_ZedScrake).gore
+end

@@ -32,7 +32,8 @@ from audit_flamethrower_assets import value, chunks, parse_bones, INFO, KEY, cte
 from audit_m14_assets import mul, conj, rotate  # noqa: E402
 from audit_source_assets import read_package, properties  # noqa: E402
 
-GAME = Path('D:/SteamLibrary/steamapps/common/killingfloor2')
+from kf2_paths import game_root  # noqa: E402
+GAME = game_root()
 SRC = GAME / 'Development/Src'
 WEAPONS = GAME / 'KFGame/BrewedPC/Packages/Weapons'
 CATALOG = ROOT / 'script/KF2VR/Classes/VRReloadCatalog.uc'

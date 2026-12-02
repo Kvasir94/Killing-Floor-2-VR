@@ -1,0 +1,47 @@
+# Issues #104 and #115: a dropped gun keeps its held orientation (barrel
+# forward, no 90-degree snap), and a thrown gun stays lit, collides with the
+# floor and comes to rest above it instead of falling through.
+#   --weapons KFGameContent.KFWeap_Rifle_M14EBR,KFGameContent.KFWeap_Rifle_Winchester1894,KFGameContent.KFWeap_AssaultRifle_AK12,9mm
+setup map=KF-Outpost timeout=180 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+snap pawn.z as eye
+log pawn.yaw pawn.z R.held
+hold right grip
+wait 0.3s
+release right grip
+wait 2s
+log pawn.yaw nearest(VRWorldDropGun).yaw nearest(VRWorldDropGun).pitch nearest(VRWorldDropGun).roll nearest(VRWorldDropGun).z
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+look at nearest(VRWorldDropGun) over 0.4s
+wait 0.5s
+shot dropped pose
+look yaw=0 pitch=0 over 0.3s
+
+# Reach for the gun's own catch grip (pickup.right), as a player does: a
+# grounded gun is taken within 12 UU of its trigger grip or blue circle, and
+# a long rifle's pickup centre (the actor) lies beyond that.
+move right to pickup.right speed 120 tol 3 timeout 6 track
+hold right grip
+wait until R.held != none timeout 3s
+pose right body offset (10, 20, -30) over 0.3s
+nudge right (90, 0, 55) over 0.12s
+release right grip
+wait 0.4s
+shot thrown
+wait 2.5s
+log nearest(VRWorldDropGun).z nearest(VRWorldDropGun).speed nearest(VRWorldDropGun).hidden nearest(VRWorldDropGun).dist pawn.z
+expect nearest(VRWorldDropGun).hidden == false
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+# Still above the floor: the KF-Outpost start area floor is at z = -631, so
+# a gun that fell through it would sit far below (or be destroyed at KillZ).
+expect nearest(VRWorldDropGun).z > -680
+look at nearest(VRWorldDropGun) over 0.4s
+wait 0.5s
+shot landed pose
+end

@@ -1,0 +1,23 @@
+# Dedicated server, broken pair: a paired gun in both hands, then the left
+# hand lets go of its member. The member must leave the hand promptly (issue
+# #14: about 3 s grip-drop delay on a broken pair gun), and the right member
+# keeps working and agreeing with the authority.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/broken-pair-drop.kfs --candidate <release> --weapons KFGameContent.KFWeap_Pistol_Dual9mm,KFGameContent.KFWeap_Pistol_DualDeagle
+setup map=KF-Outpost timeout=200 autoshot=on
+preset advanced
+set bWorldWeaponDrops=True
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+draw left $weapon timeout 15
+do ready
+wait 1s
+mark release-left
+release left grip
+expect L.held == none within 0.8s
+wait 3s
+log L.held R.held count(VRWorldDropGun)
+shot broken-pair pose
+do fire-agree(right, R, 2)
+end

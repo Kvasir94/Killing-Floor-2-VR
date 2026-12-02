@@ -1,0 +1,150 @@
+# Logic replays that need the props, gravity and health probes, one case per
+# weapon:
+#   M99     #34  a live round worked out of a full bolt is not a gravity target
+#                (it lands as a one-round world magazine with RECOVER on)
+#   HM 501  #40  an empty underbarrel launcher with no grenades left stays shut
+#                and A double-taps eject no more cosmetic grenades
+#   Rhino   #110 opening and tilting an emptied Rhino drops its spent cases
+#   9mm     #116 a thrown gun hits a practice Zed (its health drops)
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/logic-batch3.kfs --candidate <release> --wait 3600 \
+#     --weapons KFGameContent.KFWeap_Rifle_M99,KFGameContent.KFWeap_AssaultRifle_MedicRifleGrenadeLauncher,KFGameContent.KFWeap_Pistol_ChiappaRhino,9mm
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+# #34: free cycling lets a full bolt open and eject its live round. LOSE and
+# RECOVER stay at the preset (with LOSE off a dropped magazine's rounds go
+# back to the reserve and the empty magazine is no gravity target).
+set bFreeWeaponCycling=True LocomotionMode=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define double-tap(hand) {
+    press $hand primary 0.08s
+    wait 0.1s
+    press $hand primary 0.08s
+    wait 0.8s
+}
+
+draw right $weapon
+do ready
+log R.held R.ammo R.ammo2 R.reserve2 props.rounds props.cases props.mags
+
+if R.held == KFWeap_Rifle_M99 {
+    # With RECOVER on, the round worked out of the full bolt lands as a
+    # one-round VRWorldDropMagazine at the port (the cosmetic round is
+    # skipped). The gravity hand pointed at it must not lock onto it.
+    snap count(VRWorldDropMagazine) as m0
+    snap R.ammo as a0
+    # Opening a full bolt by hand debits the chambered round by design.
+    empty-reload right
+    do cycle(left, R)
+    wait 1s
+    log count(VRWorldDropMagazine) nearest(VRWorldDropMagazine).dist R.ammo props.rounds
+    expect count(VRWorldDropMagazine) > @m0
+    expect R.ammo != @a0
+    # Back off past the grab's minimum range before aiming.
+    walk back 0.8s
+    look at nearest(VRWorldDropMagazine) over 0.3s
+    # Hold the hand forward, clear of the hip/chest zones, then aim.
+    pose left body offset (45, -25, -5) over 0.3s
+    aim left at nearest(VRWorldDropMagazine)
+    wait 1s
+    log L.gravity nearest(VRWorldDropMagazine).dist
+    expect nearest(VRWorldDropMagazine).dist < 508
+    expect L.gravity == none
+    shot pointing-at-round pose
+    hold left grip
+    wait 1.5s
+    log L.held L.carry L.gravity
+    expect L.carry != magazine
+    release left grip
+    look yaw=0 pitch=0 over 0.3s
+}
+
+if R.held == KFWeap_AssaultRifle_MedicRifleGrenadeLauncher {
+    # Secondary fire is A/X held with the trigger.
+    define fire2 {
+        hold right primary
+        press right trigger 60ms
+        release right primary
+        wait 1.2s
+    }
+    # Positive control: with grenades in reserve, an A double-tap opens the
+    # underbarrel reload and the worker hand loads one.
+    do fire2
+    log R.ammo2 R.reserve2
+    snap R.reserve2 as r2
+    do double-tap(right)
+    log R.reloading2 R.stage2 reload.step2
+    expect R.reloading2 == true within 2s
+    do follow-secondary(left, R)
+    log R.ammo2 R.reserve2
+    expect R.ammo2 == 1 within 2s
+    expect R.reserve2 != @r2
+    # The issue: fired empty with no grenades left, double-taps open nothing
+    # and eject no cosmetic grenades.
+    do fire2
+    setammo right reserve2 0
+    wait 0.5s
+    log R.ammo2 R.reserve2 props.rounds props.cases props.mags reload.step2
+    snap props.rounds as gr
+    snap props.cases as gc
+    repeat 3 { do double-tap(right) }
+    log R.ammo2 R.reserve2 props.rounds props.cases reload.step2 R.reloading2
+    expect R.reloading2 == false
+    expect props.rounds == @gr
+    expect props.cases == @gc
+    expect R.ammo2 == 0
+    shot empty-launcher pose
+}
+
+if R.held == KFWeap_Pistol_ChiappaRhino {
+    do empty(right, left, R)
+    snap props.cases as c0
+    do start-reload(right, R)
+    wait 1s
+    log reload.step props.cases
+    release left grip
+    pose right body offset (40, 15, -22) rot (-10, 0, 0) over 0.2s
+    pose right body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+    wait 1s
+    log reload.step props.cases
+    expect props.cases > @c0
+    shot cases-ejected pose
+    pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+}
+
+if R.held == KFWeap_Pistol_9mm {
+    # #34 positive control: a dropped partial 9mm magazine IS a gravity
+    # target when the free hand aims at it the same way.
+    do start-partial(right, left, R)
+    press right primary 0.1s
+    wait 1.5s
+    # Back off past the grab's minimum range before aiming.
+    walk back 0.8s
+    look at nearest(VRWorldDropMagazine) over 0.3s
+    # Hold the hand forward, clear of the hip/chest zones, then aim.
+    pose left body offset (45, -25, -5) over 0.3s
+    aim left at nearest(VRWorldDropMagazine)
+    wait 1s
+    log L.gravity nearest(VRWorldDropMagazine).dist count(VRWorldDropMagazine)
+    expect L.gravity != none
+    shot aiming-at-mag pose
+    look yaw=0 pitch=0 over 0.3s
+    do ready
+    # The range's practice dummies (stock damage and death) are the target:
+    # walk to about two metres from the nearest living one (a dummy killed
+    # earlier in the session still counts as a KFPawn_Monster), face it and throw.
+    goto nearest(Alive_KFPawn_Monster) dist 200 face timeout 15
+    wait 0.5s
+    snap nearest(Alive_KFPawn_Monster).health as hp
+    log nearest(Alive_KFPawn_Monster).health nearest(Alive_KFPawn_Monster).dist nearest(Alive_KFPawn_Monster).class
+    pose right body offset (10, 20, -20) over 0.3s
+    nudge right (110, -15, 10) over 0.1s
+    release right grip
+    wait 1.5s
+    log nearest(Alive_KFPawn_Monster).health nearest(VRWorldDropGun).dist
+    expect nearest(Alive_KFPawn_Monster).health < @hp
+    shot thrown-at-zed pose
+}
+end

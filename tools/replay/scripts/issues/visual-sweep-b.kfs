@@ -1,0 +1,119 @@
+# Player's-eye screenshots for the visual issues not covered by visual-sweep.kfs.
+# Each "weapon" is a scene name; the scene draws its own gun:
+#   laser   #124  laser dot readable past ~15 ft on a bright map
+#   tommy   #16   support glove cuff clears the drum
+#   ak12    #134  support glove cuff clears the magazine
+#   bow     #18   nock target on the bow;  #19  arrow preview orientation
+#   damage  #50   damage numbers readable; no flat banner between the eyes
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/visual-sweep-b.kfs --candidate <release> --weapons laser,tommy,ak12,bow,damage
+setup map=KF-Outpost timeout=180 autoshot=off res=1920x1080
+preset advanced
+set bWeaponLasers=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# Turn away from the practice dummies for a clear line to far walls.
+define scene-laser {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    do ready
+    turn right 1.2s
+    wait 0.5s
+    pose right body offset (40, 8, -12) rot (0, 0, 0) over 0.4s
+    wait 0.6s
+    shot laser-ahead pose
+    pose right body offset (40, 8, -12) rot (-8, 0, 0) over 0.4s
+    look pitch=-8 over 0.4s
+    wait 0.6s
+    shot laser-mid pose
+    pose right body offset (40, 8, -12) rot (-25, 0, 0) over 0.4s
+    look pitch=-25 over 0.4s
+    wait 0.6s
+    shot laser-near pose
+    look pitch=0 over 0.3s
+    turn left 0.6s
+    pose right body offset (40, 8, -12) rot (0, 0, 0) over 0.4s
+    wait 0.6s
+    shot laser-turned pose
+}
+
+# Two-handed hold seen from the shoulder: look down at the support wrist,
+# then lift both hands together so the cuff is seen from below. Moving only
+# the trigger hand would swing the gun about the support grip.
+define support-scene(gunclass) {
+    draw right $gunclass
+    do ready
+    move left to R.support speed 90 tol 3 timeout 4 align
+    hold left grip
+    wait until L.supports != none timeout 1.5s soft
+    wait 0.4s
+    shot two-hand pose
+    look at wrist.left over 0.4s
+    wait 0.5s
+    shot support-side pose
+    look at R.support over 0.3s
+    wait 0.4s
+    shot support-zone pose
+    look pitch=0 over 0.3s
+    nudge left (0, 0, 30) in body over 0.5s &
+    nudge right (0, 0, 30) in body over 0.5s
+    sync
+    look at wrist.left over 0.4s
+    wait 0.5s
+    shot support-below pose
+    look pitch=0 over 0.3s
+}
+
+define scene-tommy { do support-scene(KFGameContent.KFWeap_AssaultRifle_Thompson) }
+define scene-ak12 { do support-scene(KFGameContent.KFWeap_AssaultRifle_AK12) }
+
+# bow-nock (common.kfs) inlined so each stage is captured.
+define scene-bow {
+    draw left KFGameContent.KFWeap_Bow_CompoundBow
+    do ready
+    wait 0.5s
+    shot bow-ready pose
+    do bow-shot(right, L)
+    wait 0.6s
+    log L.bow_phase L.ammo
+    shot bow-empty pose
+    # The arrow glow in the pouch before it is taken (#19).
+    look at pouch.right over 0.5s
+    wait 0.5s
+    shot arrow-preview pose
+    look pitch=0 over 0.3s
+    move right to pouch.right speed 90 tol 6 timeout 6
+    hold right grip
+    wait 0.3s
+    shot arrow-taken pose
+    # The nock target on the bow (#18).
+    look at bow.nock over 0.4s
+    wait 0.3s
+    shot nock-target pose
+    move right reload.held to reload.target speed 45 tol 2 timeout 6 align
+    shot arrow-at-nock pose
+    move right reload.held to reload.seat speed 25 tol 1 timeout 4 align
+    wait until L.bow_phase == 2 timeout 2s soft
+    shot nocked pose
+    release right grip
+    look pitch=0 over 0.3s
+    log L.bow_phase
+}
+
+# The practice dummies stand ahead at spawn, and the ready pose hits them
+# (the stock SpawnZed "clot" alias is not mapped in this game).
+define scene-damage {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    do ready
+    wait 0.5s
+    repeat 4 {
+        press right trigger 60ms
+        wait 0.15s
+        shot hit pose
+        wait 0.3s
+    }
+    wait 0.6s
+    shot after pose
+}
+
+do scene-$weapon
+end

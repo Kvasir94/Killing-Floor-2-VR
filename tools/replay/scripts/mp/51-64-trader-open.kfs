@@ -1,0 +1,22 @@
+# Issues #51 and #64: the trader opens for a player through the stock
+# trader-trigger path, forced outside trader time. Online, the client waits
+# for its paired inventory first (KF2VRNet trader_pair phase=client_ready)
+# and the menu then opens; it must not time out. Also runs standalone.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/51-64-trader-open.kfs --candidate <release> --clients 2
+#   python tools/replay/scripted.py --script tools/replay/scripts/mp/51-64-trader-open.kfs --candidate <release>
+setup map=KF-Outpost timeout=120 autoshot=off
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed|trader_pair phase=client_timeout/
+
+draw right KFGameContent.KFWeap_Pistol_9mm
+do ready
+mark open
+trader open
+wait until trader == true timeout 6s
+expect trader == true
+shot trader-open
+trader close
+wait until trader == false timeout 3s soft
+expect trader == false
+log trader dosh
+end

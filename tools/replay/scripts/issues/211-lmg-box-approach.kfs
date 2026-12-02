@@ -1,0 +1,83 @@
+# Issue #211 (Stoner 63A and other belt LMGs hard to reload in VR): a belt
+# LMG's new box is brought up to its mount the way a hand naturally does it,
+# from below, instead of along the hint ring's sideways corridor. The Stoner
+# and Bastion boxes slide onto the gun's right side; a right-handed player's
+# left hand reaches them from underneath. Then the belt is laid, the cover
+# closed and the gun fired. Check that an early belt release returns it
+# without paying ammo, then re-grab and release past halfway to finish.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/211-lmg-box-approach.kfs --candidate <release> --wait 3600 \
+#     --weapons KFGameContent.KFWeap_LMG_Stoner63A,KFGameContent.KFWeap_HRG_BarrierRifle,KFGameContent.KFWeap_LMG_MG3
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+log R.held R.ammo R.capacity R.reserve R.family
+setammo right mag 0
+wait 0.3s
+do start-reload(right, R)
+mark reload
+# Open the cover by hand and fetch a box, stopping once the box is in the hand.
+repeat until reload.step == insert max 10 {
+    if reload.step == action {
+        log reload.actions R.action R.state
+        move left to reload.target speed 60 tol 3 timeout 6
+        hold left grip
+        wait 0.1s
+        stroke left R to 1 soft
+        shot cover-open pose
+        release left grip
+        wait 0.3s
+    }
+    if reload.step == pouch {
+        release left grip
+        wait 0.1s
+        move left to reload.target speed 90 tol 6 timeout 6
+        hold left grip
+        wait 0.3s
+        shot fetched pose
+    }
+    if reload.step == none { wait 0.4s }
+    wait 0.15s
+}
+expect reload.step == insert
+# Below the mount, the box already turned to its seated angle, then straight up.
+move left reload.held to reload.seat offset (0, 0, -20) in world speed 60 tol 2 timeout 6 align track
+shot box-below pose
+move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+wait until reload.step != insert timeout 1.5s soft
+log reload.step R.ammo
+shot box-lifted pose
+expect reload.step != insert
+release left grip
+wait 0.15s
+expect reload.step == belt
+snap R.reserve as before_belt
+# Let go before halfway: the leading round returns to the box with no credit.
+move left to reload.target speed 60 tol 1 timeout 6 track
+hold left grip
+wait until R.belt_engaged == true timeout 1.5s
+stroke left R to 0.3 speed 20 tol 0.03 timeout 6
+expect R.belt_progress >= 0.2
+expect R.belt_progress < 0.5
+shot belt-early pose
+release left grip
+wait 0.25s
+expect R.belt_progress == 0 within 1s
+expect R.belt_seated == false
+expect R.ammo == 0
+expect R.reserve == @before_belt
+shot belt-returned pose
+# Re-grab, carry past halfway and release; the normal macro checks the seat,
+# closes the cover and finishes the reload through production input.
+do follow-reload(left, R, right)
+log R.ammo R.reserve R.state R.action
+expect R.done == true within 3s
+expect R.ammo > 0
+snap R.ammo as loaded
+press right trigger 60ms
+wait 0.4s
+expect R.ammo != @loaded
+end

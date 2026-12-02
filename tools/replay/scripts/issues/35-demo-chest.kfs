@@ -1,0 +1,19 @@
+# Issue #35: as a Demolitionist, the chest grenade slot shows dynamite (and
+# the EMP grenade for its other perk path). Sets the perk, then frames the
+# chest from the player's eye for screenshot verification.
+setup map=KF-Outpost timeout=90 autoshot=off res=1920x1080
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Pistol_9mm
+do ready
+perk KFPerk_Demolitionist
+wait 2s
+log perk
+expect perk == KFPerk_Demolitionist within 5s
+look at chest over 0.5s
+wait 0.8s
+shot demo-chest pose
+look pitch=0 over 0.3s
+end

@@ -1,0 +1,401 @@
+# Player's-eye screenshot sweep for visual needs-retest issues. Each
+# "weapon" is a scene name, not a gun; the scene draws its own gun:
+#   mg3, stoner   #4   belt rounds while the belt is carried to the receiver
+#   caulk         #5   reload hint glow on both tubes
+#   sw500, rhino  #12  spent cases on the tilt eject
+#   doomstick     #23  underside while the breech closes
+#   hunting       #45  spent cases leave the breech, not the barrels
+#   ebr           #49  scope still renders mid-reload
+#   spx           #56  no floating round on first draw
+#   pistol, deagle #121 receiver glow colour
+#   belt          #63  belt ammo glows only when ammunition is owed
+#   floormag      #7   wristwatch stays on the support hand during a floor-mag pull
+#   ammobox       #15  a pulled map ammo box leaves no second box
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/visual-sweep.kfs --candidate <release> --weapons mg3,stoner,caulk,sw500,doomstick,hunting,ebr,spx,pistol,deagle,belt,floormag,ammobox
+setup map=KF-Outpost timeout=240 autoshot=on res=1920x1080
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowFullMagazineEject=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# Work the opening action steps (feed cover or bolt opened by hand, break
+# hinge, cylinder) until the reload asks for something else.
+define open-actions(worker, gun) {
+    # Some actions swing open on their own (SW500 cylinder, ~0.3 s): let that
+    # finish and only stroke what is still closed, or the grab derails it (#12).
+    wait until reload.step != open timeout 1s soft
+    repeat until reload.step != open max 4 {
+        move $worker to reload.target speed 60 tol 3 timeout 5
+        hold $worker trigger
+        hold $worker grip
+        wait 0.15s
+        stroke $worker $gun to 1 soft
+        release $worker trigger
+        release $worker grip
+        wait 0.3s
+    }
+    # The SW500 swing reports step=action while it is still moving.
+    wait until $gun.action >= 0.95 timeout 1s soft
+    repeat until reload.step != action max 6 {
+        move $worker to reload.target speed 60 tol 3 timeout 6
+        hold $worker grip
+        wait 0.1s
+        # An already-open action stays open: stroking it again would close
+        # an empty cylinder or breech before the eject (#12).
+        if $gun.action < 0 {
+            wait 0.4s
+        }
+        if $gun.action >= 0.5 {
+            wait 0.2s
+        }
+        if $gun.action >= 0 {
+            if $gun.action < 0.5 {
+                hold $worker trigger
+                stroke $worker $gun to 1 soft
+                release $worker trigger
+            }
+        }
+        release $worker grip
+        wait 0.4s
+    }
+}
+
+# Fetch from the pouch, hold the ammunition up in view, then carry it onto
+# the entry ring with shots on the way.
+define show-ammo(worker) {
+    if reload.step == pouch {
+        move $worker to reload.target speed 90 tol 6 timeout 6
+        hold $worker grip
+        wait 0.3s
+        pose $worker body offset (38, -6, -14) rot (0, 20, 0) over 0.4s
+        wait 0.3s
+        shot ammo-held pose
+        move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align
+        shot at-entry pose
+    }
+}
+
+# Tilt the muzzle up and shoot the spent load as it leaves.
+# The tilt eject arms when the bore dips below 0.25 Z and fires when it
+# rises past 0.45 with the off hand released, so dip well down first.
+define eject-shots(gunhand) {
+    release left all
+    # Bring the open cylinder close in front of the eyes, dip below level to
+    # arm the tilt, then raise the muzzle slowly so the frames (about half a
+    # second each) land while the cases slide out of the chambers.
+    pose $gunhand body offset (28, 8, -14) rot (-30, 0, 0) over 0.3s
+    look at R.action over 0.3s
+    wait 0.3s
+    snap props.cases as cases0
+    shot eject-armed pose
+    pose $gunhand body offset (26, 8, -4) rot (70, 0, 0) over 2.4s &
+    shot eject-a pose
+    shot eject-b pose
+    shot eject-c pose
+    shot eject-d pose
+    shot eject-e pose
+    wait 0.5s
+    log props.cases
+    expect props.cases > @cases0
+    look pitch=0 over 0.3s
+    pose $gunhand body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+}
+
+define reload-scene(gunclass) {
+    draw right $gunclass
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    do open-actions(left, R)
+    do show-ammo(left)
+    do follow-reload(left, R, right)
+    wait 0.5s
+    shot reloaded pose
+}
+
+define scene-mg3 { do reload-scene(KFGameContent.KFWeap_LMG_MG3) }
+define scene-stoner { do reload-scene(KFGameContent.KFWeap_LMG_Stoner63A) }
+
+define scene-caulk {
+    draw right KFGameContent.KFWeap_Flame_CaulkBurn
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    wait 0.4s
+    shot tubes-front pose
+    # Empty mount from above and to the left, about 40 cm: both tube channels
+    # should glow (RW_Magazine1 is the pair side by side).
+    pose right body offset (32, 6, -34) rot (0, -25, 0) over 0.5s
+    look at R.well over 0.4s
+    wait 0.4s
+    shot mount-above pose
+    look pitch=0 over 0.3s
+    do ready
+    # The carried pair from the side: two glowing tubes.
+    if reload.step == pouch {
+        look at pouch.left over 0.4s
+        wait 0.4s
+        shot pair-at-belt pose
+        look pitch=0 over 0.3s
+        move left to reload.target speed 90 tol 6 timeout 6
+        hold left grip
+        wait 0.3s
+        pose left body offset (38, -4, -10) rot (0, 90, 0) over 0.4s
+        look at wrist.left over 0.3s
+        wait 0.4s
+        shot pair-side pose
+        pose left body offset (38, -4, -10) rot (0, 0, 0) over 0.3s
+        wait 0.3s
+        shot pair-front pose
+        look pitch=0 over 0.3s
+    }
+    do follow-reload(left, R, right)
+    shot reloaded pose
+}
+
+define break-eject-scene(gunclass) {
+    draw right $gunclass
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    do open-actions(left, R)
+    if reload.step == eject { do eject-shots(right) }
+    do follow-reload(left, R, right)
+    shot reloaded pose
+}
+
+# Hinged cylinders open on X/A only and are never grabbed (R30): start-reload's
+# press swings the cylinder out, then tilt the muzzle up to dump the cases (#12).
+define revolver-eject-scene(gunclass) {
+    draw right $gunclass
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until R.action >= 0.95 timeout 1.5s soft
+    log R.action reload.step
+    shot cylinder-open pose
+    do eject-shots(right)
+    do follow-reload(left, R, right)
+    shot reloaded pose
+}
+
+define scene-sw500 { do revolver-eject-scene(KFGameContent.KFWeap_Revolver_SW500) }
+define scene-rhino { do revolver-eject-scene(KFGameContent.KFWeap_Pistol_ChiappaRhino) }
+# follow-reload's hinge-open branch takes the ejecting/ejected shots (#45).
+define scene-hunting {
+    draw right KFGameContent.KFWeap_Shotgun_DoubleBarrel
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    do follow-reload(left, R, right)
+    shot reloaded pose
+}
+
+define scene-doomstick {
+    draw right KFGameContent.KFWeap_Shotgun_ElephantGun
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    do open-actions(left, R)
+    # Load everything, leaving the close to this scene.
+    repeat until reload.step == action max 24 {
+        if reload.step == eject {
+            pose right body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+            wait 0.8s
+            pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+        }
+        if reload.step == pouch {
+            move left to reload.target speed 90 tol 6 timeout 6
+            hold left grip
+            wait 0.3s
+        }
+        if reload.step == insert {
+            move left reload.held to reload.target speed 45 tol 2 timeout 6 align
+            move left reload.held to reload.seat speed 25 tol 1 timeout 4 align
+            wait 0.25s
+            release left grip
+            wait 0.3s
+        }
+        wait 0.15s
+    }
+    # Close by hand with the gun rolled over so the underside faces the eye.
+    look pitch=-30 over 0.3s
+    pose right body offset (34, 8, -20) rot (0, -15, 150) over 0.5s
+    wait 0.3s
+    shot before-close pose
+    move left to reload.target speed 60 tol 3 timeout 4
+    hold left grip
+    stroke left R to 0.5 soft
+    shot mid-close pose
+    stroke left R to 0 soft
+    shot closed-a pose
+    release left grip
+    wait 0.2s
+    shot closed-b pose
+    if R.action > 0.1 {
+        do flick-close(right, R)
+        shot flicked pose
+    }
+    # Muzzle up so the underside faces the eye.
+    pose right body offset (30, 6, -12) rot (60, 0, 0) over 0.4s
+    wait 0.3s
+    shot underside pose
+    look pitch=0 over 0.3s
+    do ready
+}
+
+define scene-ebr {
+    draw right KFGameContent.KFWeap_Rifle_M14EBR
+    do ready
+    do ads(right, R)
+    wait 0.5s
+    shot scope-idle pose
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    do ads(right, R)
+    wait 0.5s
+    shot scope-reloading pose
+    do ready
+    do follow-reload(left, R, right)
+    do ads(right, R)
+    wait 0.5s
+    shot scope-after pose
+}
+
+define scene-spx {
+    draw right KFGameContent.KFWeap_Rifle_CenterfireMB464
+    wait 0.8s
+    do ready
+    wait 0.5s
+    shot first-draw pose
+    pose right body offset (30, 8, -16) rot (0, -60, 0) over 0.4s
+    wait 0.3s
+    shot first-draw-left pose
+    pose right body offset (30, 18, -16) rot (0, 60, 0) over 0.4s
+    wait 0.3s
+    shot first-draw-right pose
+    pose right body offset (30, 10, -16) rot (0, 0, 70) over 0.4s
+    wait 0.3s
+    shot first-draw-rolled pose
+    do ready
+}
+
+define glow-scene(gunclass) {
+    draw right $gunclass
+    do ready
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    wait until reload.step != none timeout 3s soft
+    pose right body offset (30, 8, -14) rot (0, -30, 0) over 0.4s
+    wait 0.4s
+    shot receiver-glow pose
+    pose right body offset (28, 8, -12) rot (0, 0, -60) over 0.4s
+    wait 0.3s
+    shot receiver-glow-rolled pose
+    do ready
+    do show-ammo(left)
+    do follow-reload(left, R, right)
+    shot reloaded pose
+}
+
+define scene-pistol { do glow-scene(KFGameContent.KFWeap_Pistol_9mm) }
+define scene-deagle { do glow-scene(KFGameContent.KFWeap_Pistol_Deagle) }
+
+define scene-belt {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    do ready
+    look at pouch.left over 0.5s
+    wait 0.8s
+    shot belt-full-a pose
+    wait 0.7s
+    shot belt-full-b pose
+    look pitch=0 over 0.3s
+    do start-partial(right, left, R)
+    look at pouch.left over 0.5s
+    wait 0.8s
+    shot belt-partial pose
+    look pitch=0 over 0.3s
+    do start-empty(right, left, R)
+    look at pouch.left over 0.5s
+    wait 0.8s
+    shot belt-empty-a pose
+    wait 0.7s
+    shot belt-empty-b pose
+    look pitch=0 over 0.3s
+}
+
+define scene-floormag {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    do ready
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    wait 1s
+    log count(VRWorldDropMagazine) nearest(VRWorldDropMagazine).dist
+    # The magazine lands at our feet, inside the grab's minimum range: back off.
+    walk back 1.2s
+    look at nearest(VRWorldDropMagazine) over 0.4s
+    pose left body offset (35, -12, -18) rot (0, 0, 0) over 0.3s
+    # gravity-pull (common.kfs) inlined so the flick is captured mid-flight.
+    aim left at nearest(VRWorldDropMagazine)
+    wait 0.3s
+    shot pull-aim pose
+    hold left grip
+    wait 0.3s
+    nudge left (-25, 0, 15) in body over 0.12s
+    shot pull-a pose
+    wait 0.2s
+    shot pull-b pose
+    wait 0.3s
+    shot pull-c pose
+    wait until L.held != none timeout 3s soft
+    log L.held
+    shot pull-caught pose
+    pose left body offset (32, -8, -10) rot (0, 40, -70) over 0.4s
+    look at wrist.left over 0.3s
+    wait 0.3s
+    shot watch-after-pull pose
+    release left grip
+    look pitch=0 over 0.3s
+    do ready
+}
+
+define scene-ammobox {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    do ready
+    do start-empty(right, left, R)
+    # Walk the navigation route: from wherever the earlier scenes left the
+    # pawn a straight line can run into a wall (895 UU short, 11-10 campaign).
+    goto nearest(KFPickupFactory_Ammo) dist 90 path face timeout 40
+    log nearest(KFPickupFactory_Ammo).dist nearest(KFPickupFactory_Ammo).hidden count(KFPickupFactory_Ammo)
+    look pitch=-35 over 0.3s
+    wait 0.5s
+    shot box-before pose
+    pose left body offset (35, -12, -18) rot (0, 0, 0) over 0.3s
+    aim left at nearest(KFPickupFactory_Ammo)
+    wait 0.5s
+    hold left grip
+    wait 0.3s
+    nudge left (-25, 0, 15) in body over 0.12s
+    shot box-pull-a pose
+    wait 0.5s
+    shot box-pull-b pose
+    wait 1.5s
+    release left grip
+    do ready
+    log R.reserve nearest(KFPickupFactory_Ammo).dist nearest(KFPickupFactory_Ammo).hidden
+    look pitch=-35 over 0.3s
+    wait 1s
+    shot box-after pose
+    look pitch=0 over 0.3s
+}
+
+do scene-$weapon
+# The last frame before end can catch the shutdown teardown.
+wait 1.5s
+end

@@ -1,0 +1,35 @@
+# Both hands hold a paired gun; each reloads at its own hip loader at the
+# same time (the paired 9mm by default; --weapons takes stock dual classes,
+# e.g. KFGameContent.KFWeap_Pistol_DualDeagle). Covers simultaneous one-handed
+# reloads and contention between the two hands. Magazine-fed pairs only: a
+# revolver pair (Rhino, SW500, 1858, Buckshot, Flare, Winterbite) has no
+# magazine to drop, so it fails at the mag_out wait; its hip cylinder loading
+# needs its own script.
+# With preset advanced (hold to grip) `draw` holds both grips for the pair,
+# as a player taking two guns does; the second gun otherwise fell out of the
+# open hand (Nov 10 campaign: R.held=none, case-stall).
+setup map=KF-Outpost timeout=240 autoshot=on
+default weapon=KFGameContent.KFWeap_Pistol_Dual9mm
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw left $weapon timeout 15
+do ready
+log L.held R.held L.ammo R.ammo L.reserve
+do empty(left, right, L)
+do empty(right, left, R)
+shot both-empty pose
+press both primary 0.15s
+wait until L.mag_out == true timeout 3s
+wait until R.mag_out == true timeout 3s
+move left L.mag to hip.left speed 60 tol 1.5 timeout 6 &
+move right R.mag to hip.right speed 60 tol 1.5 timeout 6
+sync
+shot at-hips pose
+expect L.ammo > 0 within 3s
+expect R.ammo > 0 within 3s
+do ready
+log L.ammo R.ammo L.reserve L.state R.state
+shot reloaded pose
+end

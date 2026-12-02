@@ -1,0 +1,31 @@
+# Support-grip-only reload (#77, #79): the left hand holds the gun by its
+# support zone alone while the right (trigger) hand fetches, seats and racks,
+# then returns to the trigger grip and fires.
+# Long guns only: support-hand carry is for two-handed guns
+# (VRHandsBridge.SupportsCarryWeapon leaves one-handed pistols out, apart from
+# the Blunderbuss and the Glock 18), so a pistol's trigger hand never lets go.
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+do support-only(left, right, R)
+log L.supports L.held R.held
+shot support-only pose
+press left primary 0.1s
+wait 0.4s
+mark reload
+do follow-reload(right, L, left)
+wait 0.5s
+log L.supports R.held
+do regrip-trigger(right, L)
+expect R.held != none within 2s
+log R.ammo R.reserve R.state
+expect R.ammo > 0 within 2s
+press right trigger 60ms
+shot back-on-trigger pose
+end

@@ -1,0 +1,59 @@
+# Dedicated server: thrown guns stay lit in another player's view (issue #115,
+# thrown guns turned black online). Two clients: the thrower walks up to the
+# observer and tosses an AK12 towards it, then a 9mm. The observer looks at the
+# thrower and captures a frame from its eye about once a second, logging the
+# light channels of the remote held gun and the thrown gun (each needs I or O).
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/115-thrown-gun-lit.kfs --candidate <release> --clients 2 --matrix var.role=thrower,observer
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+default role=thrower
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+define throw-one(gun) {
+    draw right $gun timeout 15
+    wait 6s
+    # Held, for comparison with the world gun in the observer's frames.
+    shot held pose
+    hold right grip
+    pose right body offset (10, 20, -30) over 0.3s
+    wait 0.4s
+    mark throw
+    nudge right (60, 0, 45) over 0.12s
+    release right grip
+    wait 2s
+    expect R.held == none
+    expect count(VRWorldDropGun) > 0 within 2s
+    log nearest(VRWorldDropGun).dist nearest(VRWorldDropGun).z nearest(VRWorldDropGun).class
+    wait 8s
+}
+
+define role-thrower {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    goto nearest(KFPawn_Human) dist 220 face timeout 20
+    wait 4s
+    do throw-one(KFGameContent.KFWeap_AssaultRifle_AK12)
+    do throw-one(KFGameContent.KFWeap_Pistol_9mm)
+    # Stay connected until the observer has finished its frames.
+    wait until count(Alive_KFPawn_Human) < 2 timeout 200s soft
+}
+
+define role-observer {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    wait until nearest(KFPawn_Human).dist < 300 timeout 120s soft
+    # About one frame a second through both throws: the thrower's held gun,
+    # then the thrown one. Log the light channels of every visible part.
+    repeat 45 {
+        look at nearest(KFPawn_Human) over 0.2s
+        log nearest(KF2VRNetRemoteWeapon).lighting nearest(VRWorldDropGun).lighting nearest(KF2VRNetWorldVisual).lighting
+        shot remote pose
+        wait 0.8s
+    }
+}
+
+do role-$role
+end

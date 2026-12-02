@@ -1,0 +1,31 @@
+# Issue #217 (Crossbow: the bolt can't be taken from the hip pouch). Manual
+# reloads, Standard ammo. Since R63 nothing gates the pouch: after a shot the
+# first squeeze there hands over a bolt, with or without an empty trigger pull
+# first, and pushing it home cocks the string.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/217-crossbow-pouch.kfs #     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Bow_Crossbow,KFGameContent.KFWeap_HRG_Crossboom
+setup map=KF-Outpost timeout=180 autoshot=on res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+look yaw=10 pitch=-30 over 0.3s
+press right trigger 60ms
+wait 1s
+expect R.ammo == 0
+trace R.cock R.reloading reload.step reload.actions L.carry R.ammo every 0.2s for 40s
+# Empty trigger (Manual) starts the reload; then the pouch gives a bolt.
+press right trigger 60ms
+wait 0.6s
+log R.reloading reload.step R.cock
+move left to pouch.left speed 90 tol 6 timeout 6
+hold left grip
+wait 0.4s
+log L.carry R.reloading reload.step R.cock
+expect L.carry != none within 1s
+shot pouch-bolt pose
+do follow-reload(left, R, right)
+log R.ammo R.state R.cock
+expect R.ammo == 1 within 3s
+end

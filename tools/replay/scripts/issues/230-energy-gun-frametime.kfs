@@ -1,0 +1,39 @@
+# Issue #230: FPS drops while holding the Arc Generator, Killerwatt, Reducto
+# Ray or Freezethrower. Traces frame_ms while the gun is held at the ready and
+# then raised into the view, with no Zeds, so each gun can be compared with a
+# plain rifle and the other flame-base guns (Flamethrower, Microwave Gun).
+# Then it fires a burst (the parked sprays must seat on the muzzle without an
+# Accessed None) and traces again once the 3 s spray grace has passed.
+# Replay timing, warm after the first case, not headset timing.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/230-energy-gun-frametime.kfs --candidate <release> --weapons KFGameContent.KFWeap_AssaultRifle_AR15,KFGameContent.KFWeap_HRG_EMP_ArcGenerator,KFGameContent.KFWeap_AssaultRifle_LazerCutter,KFGameContent.KFWeap_ShrinkRayGun,KFGameContent.KFWeap_Ice_FreezeThrower,KFGameContent.KFWeap_Flame_Flamethrower,KFGameContent.KFWeap_Beam_Microwave
+setup map=KF-Outpost timeout=200 autoshot=off stall=0 res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed|Accessed None/
+
+console god
+console killzeds
+wait 2s
+mark empty
+trace frame_ms every 0.05s for 4s
+wait 4s
+draw right $weapon
+do ready
+wait 3s
+mark held
+trace frame_ms every 0.05s for 6s
+wait 6s
+mark aimed
+pose right body offset (35, 10, -8) in body rot (0, 0, 0) over 0.4s
+wait 1s
+trace frame_ms every 0.05s for 6s
+wait 6s
+mark fire
+hold right trigger
+wait 1.5s
+release right trigger
+wait 4s
+mark after
+trace frame_ms every 0.05s for 6s
+wait 6s
+end

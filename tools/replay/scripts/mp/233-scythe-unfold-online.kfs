@@ -1,0 +1,30 @@
+# Issue #233 (Scythe stuck folded in VR, half the stock damage), melee spec
+# M26, on a dedicated server: X/A unfolds and folds the client's Scythe and
+# the server applies the mode. Check server-game.log for
+# "KF2VR_SCYTHE phase=server fold=unfolded damage=140/190 special=1" and then
+# "fold=folded damage=70/120 special=0".
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/233-scythe-unfold-online.kfs --candidate <release> --clients 1
+setup map=KF-Outpost timeout=240 autoshot=off stall=0 res=1280x720
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+draw right KFGameContent.KFWeap_Edged_Scythe timeout 15
+do ready
+hold right grip
+pose right body offset (120, 0, -25) in body rot (0, 90, 0) over 0.4s
+wait 1s
+mark folded
+shot folded pose
+press right primary 0.15s
+expect log /KF2VR_SCYTHE fold=unfolded .*damage=140\/190 netmode=NM_Client/ since folded
+wait 1.5s
+shot unfolded pose
+mark unfolded
+press right primary 0.15s
+expect log /KF2VR_SCYTHE fold=folded .*damage=70\/120 netmode=NM_Client/ since unfolded
+wait 1.5s
+shot refolded pose
+do ready
+end

@@ -1,0 +1,224 @@
+# Issues #160 (a stock reload or slide clip plays again after a completed
+# manual reload: 9mm partial and empty, Deagle empty) and #161 (the 9mm
+# won't fire its chambered round with the magazine out).
+# Solo:   python tools/replay/scripted.py --script tools/replay/scripts/issues/160-161-pistol-reload-anim.kfs --candidate <release> --weapons 9mm,deagle
+# Online: python tools/replay/scripted_mp.py --script tools/replay/scripts/issues/160-161-pistol-reload-anim.kfs --candidate <release> --weapons 9mm,deagle
+# --var mode=chambered|partial|empty|left|button|held|fired|fired-trigger|fired-button|recovered picks the case.
+# After each reload completes, R.anim is traced; the clip must not be a
+# reload clip (log line `anim=...Reload`), and no reload may start again.
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False
+default mode=partial
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# Watch the stock clip for a few seconds after a reload completed.
+define settle(gun) {
+    mark settled
+    trace $gun.anim $gun.ammo $gun.reloading $gun.state every 0.05s for 3s
+    wait 3s
+    expect $gun.reloading == false
+    expect $gun.done == true
+}
+
+define case-chambered {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    expect R.mag_out == true within 2s
+    snap R.ammo as chambered
+    log R.ammo R.state R.needs_rack
+    press right trigger 60ms
+    wait 0.4s
+    log R.ammo R.state
+    expect R.ammo < @chambered
+}
+define case-partial {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+define case-empty {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+define case-left {
+    draw left $weapon
+    do ready
+    wait 1s
+    do start-empty(left, right, L)
+    do start-reload(left, L)
+    do follow-reload(right, L, left)
+    do settle(L)
+}
+# #162: seat by hand, then the gun hand's X/A drops the locked slide.
+define case-button {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    do load-only(left)
+    release left grip
+    wait 0.3s
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 4s
+    press right primary 0.1s
+    wait 1s
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+# The worker keeps squeezing the seated magazine before it racks.
+define case-held {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-empty(right, left, R)
+    do start-reload(right, R)
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 20s
+    do load-only(left)
+    wait 1.5s
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+
+# #160 lead (Kvasir94 11-03): the chambered round was fired with the magazine
+# out, then a new magazine went in and the slide was racked.
+define case-fired {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    expect R.mag_out == true within 2s
+    press right trigger 60ms
+    wait 0.4s
+    log R.ammo R.state R.needs_rack R.slide_lock
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 25s
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+
+# The same, with what a player does next on an empty gun: pull the trigger
+# again (EMPTY TRIGGER RELOADS) or press X/A, before fetching the magazine.
+define case-fired-trigger {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    press right trigger 60ms
+    wait 0.4s
+    press right trigger 60ms
+    wait 0.6s
+    log R.ammo R.state R.reloading R.needs_rack
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 25s
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+define case-fired-button {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    press right trigger 60ms
+    wait 0.4s
+    press right primary 0.1s
+    wait 0.6s
+    log R.ammo R.state R.reloading R.needs_rack
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 25s
+    do follow-reload(left, R, right)
+    do settle(R)
+}
+
+# Recovered magazine: the dropped one is pulled back off the floor and
+# reseated after the chambered shot (RECOVER DROPPED-MAG AMMO on), then
+# racked. --var press=primary also presses X/A while the magazine is out.
+default press=none
+define recovered-press-none { wait 0.1s }
+define recovered-press-primary {
+    press right primary 0.1s
+    wait 0.6s
+}
+define case-recovered {
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    press right trigger 60ms
+    wait 0.4s
+    do recovered-press-$press
+    expect count(VRWorldDropMagazine) > 0 within 3s
+    # Back off past the grab's minimum range, pull it in, come back.
+    walk back 0.8s
+    look at nearest(VRWorldDropMagazine) over 0.3s
+    pose left body offset (45, -25, -5) over 0.3s
+    aim left at nearest(VRWorldDropMagazine)
+    wait 1s
+    log L.gravity L.gravity_why nearest(VRWorldDropMagazine).dist nearest(VRWorldDropMagazine).z pawn.x pawn.z
+    hold left grip
+    wait 0.3s
+    nudge left (-25, 0, 15) in body over 0.12s
+    wait 1.5s
+    log L.carry L.gravity R.ammo R.state R.reloading
+    expect L.carry == magazine within 2s
+    # The grab takes the magazine for this reload: no hip handoff (11-10).
+    forbid log /KF2VR_DUAL_CYLINDER phase=begin/
+    look yaw=0 pitch=0 over 0.3s
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 25s
+    # Bring it to the well (the insert guide takes the recovered carry), then
+    # seat and rack it as any carried magazine; the ledger expects its rounds.
+    move left to R.well speed 40 tol 2 timeout 6
+    expect reload.step == insert within 2s
+    # follow-reload would stop only at a full gun; the recovered magazine
+    # is partly spent, so work its insert and rack steps here.
+    repeat until reload.step == none max 6 {
+        if reload.step == insert {
+            move left reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            repeat until reload.step != insert max 3 {
+                move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+                wait until reload.step != insert timeout 1s soft
+            }
+            shot inserted pose
+            release left grip
+            wait 0.3s
+        }
+        if reload.step == rack {
+            move left to reload.target speed 60 tol 3 timeout 6
+            hold left grip
+            wait 0.1s
+            nudge left (1.15, 0, 0) in rack over 0.25s
+            nudge left (-1.15, 0, 0) in rack over 0.2s
+            release left grip
+            wait 0.3s
+        }
+    }
+    log R.ammo R.reserve R.mag_out R.needs_rack R.state R.reloading
+    expect R.mag_out == false
+    mark settled
+    trace R.anim R.ammo R.reloading R.state every 0.05s for 3s
+    wait 3s
+    expect R.reloading == false
+    # Walk back to where the case started: the next weapon's case otherwise
+    # begins beside a practice dummy, whose live body within 60 UU of the
+    # open palm reserves the squeeze for a Zed grab (VRGravityPull
+    # SqueezeReservedNearby), so its magazine never highlights.
+    look yaw=0 pitch=0 over 0.3s
+    walk forward 0.8s
+}
+
+do case-$mode
+end

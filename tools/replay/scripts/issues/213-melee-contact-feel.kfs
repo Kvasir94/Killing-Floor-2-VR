@@ -1,0 +1,40 @@
+# Melee contact feel in B&S2 mode (plan claude.ai/artifact/1NKRXPi2LAW13R42z2oxQH,
+# follow-up to #213 (Katana swings at Zeds usually don't register)): one
+# sideways hit on a fresh Clot per weapon class, with screenshots from the
+# player's eye just before contact, during the hit-stop and after, so the
+# weapon's kick and the Zed's stick and push can be compared per class.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/213-melee-contact-feel.kfs --weapons crovel,katana,fireaxe --candidate <release>
+setup map=KF-Outpost timeout=150 autoshot=off stall=0 res=1280x720
+preset advanced
+set bExperimentalInteractions=True
+set bMeleeHitStop=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+default weapon=KFGameContent.KFWeap_Edged_Katana
+
+console god
+draw right $weapon
+do ready
+repeat 2 {
+    # Back to the ready pose first: the second wind-up otherwise starts from
+    # the first swing's end, on the far side, and sweeps through the fresh
+    # Clot (a Crovel cut it down before the measured hit).
+    do ready
+    spawn clot dist 180
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+    hold right grip
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, -55, -60) in body rot (-35, 0, 0) over 0.35s
+    wait 0.25s
+    shot before pose
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 55, -60) in body rot (-35, 0, 0) over 0.22s &
+    wait 0.11s
+    shot contact pose
+    wait 0.06s
+    shot stuck pose
+    wait 0.15s
+    shot after pose
+    wait 0.4s
+}
+do ready
+end

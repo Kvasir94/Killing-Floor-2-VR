@@ -1,0 +1,27 @@
+# Issue #126 (R5): with the other hand busy, X/A runs one complete automatic
+# reload, paid once, and the ammunition rules still apply (old magazine drops,
+# LOSE / RECOVER / KEEP CHAMBERED). The ammo ledger checks the result for each
+# rule combination; with every rule off the magazine never leaves.
+#   --weapons ar15,scar,... --matrix bLoseReloadAmmo=True,False --matrix bKeepChamberedRound=True,False
+setup map=KF-Outpost timeout=200 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+draw left KFGameContent.KFWeap_Pistol_Deagle
+do ready
+do start-partial(right, left, R)
+snap count(VRWorldDropMagazine) as mags
+log R.ammo R.reserve L.held
+press right primary 0.1s
+# Wait for the automatic reload to start before waiting for its end: Active
+# right after the press is the gun before the reload, not after it.
+wait until R.state == Reloading timeout 3s soft
+wait until R.state == Active timeout 10s
+wait 1s
+log R.ammo R.reserve R.state count(VRWorldDropMagazine)
+expect R.mag_out == false
+expect R.state == Active within 2s
+shot after-busy-reload pose
+end

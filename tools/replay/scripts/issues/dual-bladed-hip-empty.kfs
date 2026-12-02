@@ -1,0 +1,36 @@
+# Dual Bladed Pistol (Piranha) hip reload with LOSE on (preset advanced):
+# an empty container aborted `KF2VR_DUAL_CYLINDER phase=abort
+# reason=load-removal-refused` and nothing loaded, because the hip session
+# asked the authority to discard an empty container (11-10 playtest, R5,
+# RELOAD_SPEC 4.17). --var fill=empty (the fault) or part (one shot fired,
+# the neighbouring case that already worked).
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/dual-bladed-hip-empty.kfs \
+#     --candidate <release> --matrix var.fill=empty,part
+setup map=KF-Outpost timeout=150 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed|reason=load-removal-refused/
+default fill=empty
+
+define fill-empty { do empty(right, left, R) }
+define fill-part {
+    press right trigger 60ms
+    wait 0.5s
+}
+
+draw left KFGameContent.KFWeap_Pistol_DualBladed timeout 15
+do ready
+wait 1s
+do fill-$fill
+log R.ammo R.reserve
+mark reload
+press right primary 0.15s
+wait until reload.step == hip timeout 4s
+shot hip-open pose
+move right reload.held to reload.target speed 60 tol 1.5 timeout 6
+expect log /KF2VR_DUAL_CYLINDER phase=begin weapon=\S*Bladed/ since reload
+expect R.ammo > 0 within 4s
+do ready
+log R.ammo R.reserve R.state
+shot reloaded pose
+end

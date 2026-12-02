@@ -1,0 +1,28 @@
+# Issue #81: an opened, emptied revolver closed without fresh rounds goes
+# straight back to closed and empty, stays closed, and gains no ammo.
+define close-empty-revolver(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    wait 1s
+    log reload.step $gun.action
+    if reload.step == eject {
+        release $worker grip
+        pose $gunhand body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+        wait 0.8s
+        pose $gunhand body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+    }
+    # A deliberate empty close: the ledger must not demand rounds.
+    empty-reload $gunhand
+    do flick-close($gunhand, $gun)
+    if $gun.action > 0.1 {
+        press $gunhand primary 0.1s
+        wait 0.6s
+    }
+    wait 1.5s
+    log $gun.state $gun.ammo $gun.action $gun.reloading
+    # Closed and left closed: no new reload session opens by itself.
+    expect $gun.reloading == false
+    expect $gun.ammo == 0
+    expect $gun.action <= 0.1
+    shot closed-empty pose
+}

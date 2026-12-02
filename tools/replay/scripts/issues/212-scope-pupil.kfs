@@ -1,0 +1,35 @@
+# #212 exit-pupil vignette: lens shots from the eye at increasing offsets from
+# the lens axis (right, then up), against the static board. On axis the glass is
+# clear; off axis a soft shadow covers the side away from the eye until the
+# image is gone, where the capture stops (no render cost) and the glass stays dark.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/212-scope-pupil.kfs --candidate <release> --weapons KFGameContent.KFWeap_Rifle_M14EBR
+setup map=KF-Outpost timeout=200 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define eye(name, right, up) {
+    pose right body offset (25, 4, -8) rot (21, 0, 0) over 0.3s
+    move right R.scope to head offset (10, $right, $up) speed 30 tol 0.4 timeout 4
+    wait 0.5s
+    log R.optic R.optic_eye
+    shot $name pose
+    wait 0.3s
+}
+
+draw right $weapon
+do ready
+look yaw=0 pitch=0 over 0.3s
+wait 1.5s
+console KillZeds
+target dist 300 size 600
+# Offsets are for the right eye, 3.2 UU right of the eye midpoint the replay
+# camera renders from: the lens sits 3.2 - k right of the midpoint for that eye
+# to be k UU right of the lens axis.
+do eye(axis, 3.2, 0)
+do eye(right-2, 1.2, 0)
+do eye(right-3, 0.2, 0)
+do eye(right-4, -0.8, 0)
+do eye(right-6, -2.8, 0)
+do eye(up-3, 3.2, -3)
+do eye(right-9, -5.8, 0)
+end

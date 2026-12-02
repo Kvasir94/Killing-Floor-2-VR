@@ -1,0 +1,40 @@
+# Issue #175: a dropped magazine could not be gravity-grabbed while its gun
+# lay on the ground too. Drops a partly full 9mm magazine, then the 9mm, and
+# checks a free hand still targets and pulls the magazine.
+#   --weapons 9mm
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+set bFreeWeaponCycling=True LocomotionMode=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Pistol_9mm
+do ready
+do start-partial(right, left, R)
+# X/A drops the magazine.
+press right primary 0.1s
+wait 1.5s
+# Then the gun itself, on its own grip release.
+hold right grip
+wait 0.3s
+release right grip
+wait 2s
+log R.held count(VRWorldDropGun) count(VRWorldDropMagazine)
+expect R.held == none
+walk back 0.8s
+look at nearest(VRWorldDropMagazine) over 0.3s
+pose left body offset (45, 0, -5) over 0.3s
+aim left at nearest(VRWorldDropMagazine)
+wait 1s
+log L.gravity nearest(VRWorldDropMagazine).dist
+expect L.gravity == VRWorldDropMagazine
+# The pull itself is left to the headset: no scripted gravity flick has
+# been proven to trigger VRGravityPull yet (the common.kfs gravity-pull
+# macro is unused), so this only logs what the hand holds after one.
+hold left grip
+wait 0.3s
+nudge left (-25, 0, 15) in body over 0.12s
+wait 1.5s
+log L.carry L.gravity
+end

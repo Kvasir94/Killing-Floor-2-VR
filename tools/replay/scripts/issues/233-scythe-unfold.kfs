@@ -1,0 +1,79 @@
+# Issue #233 (Scythe stuck folded in VR, half the stock damage), melee spec
+# M26: X/A on the hand holding the Scythe folds and unfolds it as stock's
+# reload key does. Checks the stock mode change (KF2VR_SCYTHE damage=140/190
+# unfolded, 70/120 folded), photographs both modes with the hit volumes drawn
+# (bMeleeDebugDraw) so the rails can be seen on the visible blade, and lands
+# the same forehand on a Bloat folded and unfolded, logging its health.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/233-scythe-unfold.kfs --candidate <release>
+setup map=KF-Outpost timeout=180 autoshot=off stall=0 res=1280x720
+preset advanced
+# --var draw=False takes the same frames without the hit volumes.
+default draw=True
+set bMeleeDebugDraw=$draw
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define pose-views(name) {
+    # Held well out in front, the blade's flat toward the eye, whole weapon
+    # in view.
+    pose right body offset (120, 0, -25) in body rot (0, 90, 0) over 0.4s
+    wait 0.6s
+    shot $name-flat pose
+    pose right body offset (120, 0, -25) in body rot (0, -90, 0) over 0.4s
+    wait 0.6s
+    shot $name-flat-back pose
+    # Close, as a player looks at it.
+    pose right body offset (55, 10, -25) in body rot (0, 90, 0) over 0.4s
+    wait 0.5s
+    shot $name-near pose
+}
+
+# A chop: the weapon upright, its blade out over the Bloat, brought straight
+# down so a hanging blade's edge leads. Yaw picks which way the blade points.
+define chop-bloat(name, yaw) {
+    pose right zed(Alive_KFPawn_ZedBloat, Spine2) offset (-75, 0, 55) in body rot (0, $yaw, 0) over 0.45s
+    wait 0.3s
+    log nearest(Alive_KFPawn_ZedBloat).health
+    pose right zed(Alive_KFPawn_ZedBloat, Spine2) offset (-75, 0, -45) in body rot (0, $yaw, 0) over 0.15s &
+    wait 0.05s
+    shot $name-mid pose
+    wait 0.5s
+    log nearest(Alive_KFPawn_ZedBloat).health
+    pose right body offset (25, 22, -40) in body rot (-20, 0, 0) over 0.5s
+    wait 1.2s
+}
+
+console god
+draw right KFGameContent.KFWeap_Edged_Scythe
+do ready
+look yaw=0 pitch=0
+hold right grip
+mark folded
+do pose-views(folded)
+press right primary 0.15s
+expect log /KF2VR_SCYTHE fold=unfolded .*damage=140\/190/ since folded
+wait 0.6s
+log R.anim
+mark unfolded
+do pose-views(unfolded)
+press right primary 0.15s
+expect log /KF2VR_SCYTHE fold=folded .*damage=70\/120/ since unfolded
+wait 0.6s
+log R.anim
+do pose-views(refolded)
+
+# The same forehand on a Bloat, folded then unfolded.
+spawn bloat dist 260
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+wait 1s
+goto nearest(Alive_KFPawn_ZedBloat) dist 130 face timeout 8
+look at zed(Alive_KFPawn_ZedBloat, Spine2) over 0.3s
+do chop-bloat(bloat-folded-0, 0)
+do chop-bloat(bloat-folded-180, 180)
+press right primary 0.15s
+wait 0.6s
+do chop-bloat(bloat-unfolded-0, 0)
+do chop-bloat(bloat-unfolded-180, 180)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since unfolded
+do ready
+end

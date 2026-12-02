@@ -1,0 +1,45 @@
+# Issue #234 (Solo): experimental gut wound on living Zeds, logic check.
+# 1. Switch off: belly hits on a living Clot leave it on its stock mesh.
+# 2. Switch on: belly hits open the stock belly chunk while it is still alive.
+#    The wound is cosmetic: no stock hit zone is marked injured.
+setup map=KF-Outpost timeout=220 autoshot=off stall=0 res=1280x720
+set bExperimentalFeatures=True bLivingArmLoss=False
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+# The replay profile runs low gore; living gore needs stock gore at High.
+console set KFGoreManager DesiredGoreLevel 0
+spawn clot dist 250 yaw 60
+wait 1.5s
+look at nearest(KFPawn_ZedClot) over 0.5s
+
+# 1. Off: stock.
+repeat 4 {
+    hurt KFPawn_ZedClot zone stomach damage 10
+    wait 0.2s
+}
+wait 1s
+log nearest(KFPawn_ZedClot).health nearest(KFPawn_ZedClot).gore nearest(KFPawn_ZedClot).gore_mesh
+expect nearest(KFPawn_ZedClot).health > 0
+expect nearest(KFPawn_ZedClot).gore_mesh == 0
+shot off
+
+# 2. On: the belly opens on the next belly hit.
+set bLivingArmLoss=True
+wait 1.5s
+repeat until nearest(KFPawn_ZedClot).gore_mesh > 0 max 4 {
+    hurt KFPawn_ZedClot zone stomach damage 5
+    wait 0.7s
+    log nearest(KFPawn_ZedClot).health nearest(KFPawn_ZedClot).gore_mesh
+}
+wait 1s
+shot gut-open
+expect nearest(KFPawn_ZedClot).health > 0
+expect nearest(KFPawn_ZedClot).gore_mesh > 0
+expect nearest(KFPawn_ZedClot).gore == 0
+expect log /KF2VR_WOUND action=opened wound=gut pawn=KFPawn_ZedClot/
+expect log /KF2VR_WOUND action=played wound=gut pawn=KFPawn_ZedClot shown=True/
+wait 2s
+shot after
+end

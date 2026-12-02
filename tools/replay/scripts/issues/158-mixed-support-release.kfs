@@ -1,0 +1,40 @@
+# Issue #158 (mixed grip, AK12): while the support hand holds the gun, opening
+# the trigger hand's grip frees that hand without a fresh toggle press, the
+# support hand keeps the gun, and releasing that last support grip puts the
+# gun back in inventory.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/158-mixed-support-release.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_AssaultRifle_AK12
+setup map=KF-Outpost timeout=120 autoshot=off
+# MIXED: main grip toggles, support grip is held, the support hand may carry.
+set bToggleGrip=True bHoldSupportGrip=True bSupportHandCarry=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+wait 0.5s
+log R.held L.supports setting.bToggleGrip setting.bHoldSupportGrip setting.bSupportHandCarry R.grip L.grip
+move left to R.support speed 90 tol 3 timeout 4 align
+hold left grip
+wait until L.supports != none timeout 1.5s
+log R.held L.supports L.carry
+# The trigger hand squeezes while the support grip braces (under toggle the
+# drawn gun stays without a squeeze); opening it is the release, with no
+# further toggle press.
+hold right grip
+wait 0.3s
+expect R.held != none
+trace R.held L.supports R.grip L.grip every 0.05s for 1.5s
+release right grip
+wait 0.4s
+log R.held L.supports L.held
+expect R.held == none within 1s
+expect L.supports != none
+shot support-carry pose
+# Letting go of the last support grip returns the gun to inventory.
+release left grip
+wait 0.5s
+log R.held L.supports L.held
+expect L.supports == none within 1s
+expect L.held == none
+end

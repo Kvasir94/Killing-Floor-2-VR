@@ -1,0 +1,33 @@
+# A swung katana slash that lands (#133 needs a blade hit): the hand holds the
+# blade upright and sweeps sideways through the Clot so the blade's head
+# (the katana's MeleeHeadStart..End, 51-90 UU up the blade) crosses its torso,
+# instead of the wrist being driven into the body (a thrust along the blade).
+#   python tools/replay/scripted.py --script tools/replay/scripts/katana-slash-recipe.kfs --candidate <release>
+setup map=KF-Outpost timeout=120 autoshot=off stall=0 res=1280x720
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Edged_Katana
+do ready
+spawn clot dist 200
+wait 1s
+goto nearest(KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+snap nearest(KFPawn_ZedClot_Alpha).health as h0
+log nearest(KFPawn_ZedClot_Alpha).health nearest(KFPawn_ZedClot_Alpha).dist
+repeat 3 {
+    hold right grip
+    # Blade upright (rot -35 stands it vertical in this grip), hand low and
+    # just in front of the Clot, off to its left: the head (51-90 UU up the
+    # blade) then spans the chest and neck.
+    pose right zed(KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 0.35s
+    wait 0.15s
+    shot raised pose
+    # Sweep sideways through the Clot at about 800 UU/s.
+    pose right zed(KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.12s
+    shot swept pose
+    wait 0.4s
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+expect nearest(KFPawn_ZedClot_Alpha).health < @h0
+end

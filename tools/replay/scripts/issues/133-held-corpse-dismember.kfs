@@ -1,0 +1,57 @@
+# Issue #133 (Solo): a corpse held in one hand takes swung-weapon hits from
+# the other hand like the flat game: gore and dismemberment, no kill credit.
+# A katana slash kills a Clot, the left hand takes its corpse (Zed grabbing
+# on), then the katana keeps slashing the held corpse until it is
+# dismembered (gore probe). The slash is the harness recipe
+# (katana-slash-recipe.kfs): a sideways sweep across the body, not a thrust.
+setup map=KF-Outpost timeout=180 autoshot=on stall=0
+preset advanced
+set bZedGrabEnabled=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define slash(hand) {
+    pose $hand zed(KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 0.35s
+    wait 0.15s
+    pose $hand zed(KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.12s
+    wait 0.4s
+}
+
+draw right KFGameContent.KFWeap_Edged_Katana
+do ready
+spawn clot dist 200
+wait 1s
+goto nearest(KFPawn_ZedClot_Alpha) dist 80 face timeout 6
+repeat until nearest(KFPawn_ZedClot_Alpha).health <= 0 max 6 {
+    do slash(right)
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+expect nearest(KFPawn_ZedClot_Alpha).health <= 0
+do ready
+# Let the corpse become a rigid body, walk up to it, take it in the left hand.
+wait 1.5s
+log nearest(KFPawn_ZedClot_Alpha).physics nearest(KFPawn_ZedClot_Alpha).gore
+goto zed(KFPawn_ZedClot_Alpha, Spine2) dist 60 face timeout 8
+move left to zed(KFPawn_ZedClot_Alpha, Spine2) speed 90 tol 4 timeout 5 track
+hold left grip
+wait 1s
+log L.carry nearest(KFPawn_ZedClot_Alpha).dist
+expect L.carry == zed
+shot holding-corpse pose
+pose left body offset (50, -10, -15) over 0.4s
+wait 0.5s
+snap nearest(KFPawn_ZedClot_Alpha).gore as g0
+snap kills.KFWeapDef_Katana as k0
+log nearest(KFPawn_ZedClot_Alpha).gore nearest(KFPawn_ZedClot_Alpha).gore_mesh
+repeat until nearest(KFPawn_ZedClot_Alpha).gore > @g0 max 10 {
+    do slash(right)
+    log nearest(KFPawn_ZedClot_Alpha).gore L.carry
+}
+do ready
+wait 0.5s
+log nearest(KFPawn_ZedClot_Alpha).gore nearest(KFPawn_ZedClot_Alpha).gore_mesh L.carry kills.KFWeapDef_Katana
+shot after-hits pose
+expect nearest(KFPawn_ZedClot_Alpha).gore > @g0
+# Cutting a corpse credits no kill.
+expect kills.KFWeapDef_Katana == @k0
+end

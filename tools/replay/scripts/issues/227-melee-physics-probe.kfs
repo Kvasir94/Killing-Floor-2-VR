@@ -1,0 +1,118 @@
+# Issue #227 experiment (docs/re/MELEE_PHYSICS_PATH.md): can a physics body
+# follow a tracked melee weapon and report contacts with living Zeds, and what
+# do live Zed bodies cost? Measures only; deals no damage of its own.
+#   1. crowd   frame_ms with 10 Clots, stock bodies, then with kinematic bone
+#              updates switched on for all of them (MeleeKinematicsAll).
+#   2. probe   MeleePhysicsProbe: the Katana's pickup mesh as a rigid body driven
+#              to the hand by velocity. KF2VR_PHYSPROBE lines give how far it trails the hand
+#              (lag), contacts with Zeds and the contact points.
+#   3. push    the blade pressed slowly into a Clot: a body that stops on the
+#              Zed shows as lag growing while the hand keeps going.
+#   4. swings  player-speed strikes: contacts per strike against the VR melee
+#              hits (KF2VR_MELEE lines) show how often the body tunnels.
+# Result so far (docs/re/MELEE_PHYSICS_PATH.md): the body tracks the hand and
+# reports world contacts, but no contact with a Zed's bodies has fired, so the
+# contact expectations below fail until that is solved.
+# Flat-screen replay timing, warm, not headset timing.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-physics-probe.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+preset advanced
+default dist=110
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+draw right $weapon
+do ready
+do stance(right)
+
+# 1. Crowd cost.
+repeat 10 { spawn clot dist 450 }
+# (Refused spawns only shrink the crowd; the flat replay is frame-capped near 16 ms.)
+wait until count(KFPawn_Monster) >= 10 timeout 10s soft
+wait 2s
+mark crowd-stock
+trace frame_ms every 0.05s for 4s
+wait 4s
+console summon KF2VRReplay.MeleeKinematicsAll
+wait 1.5s
+mark crowd-live
+trace frame_ms every 0.05s for 4s
+wait 4s
+expect log /KF2VR_PHYSPROBE kind=crowd living=[1-9]/ since crowd-stock
+console killzeds
+wait 2s
+
+# 2. The proxy on the hand, nothing to hit: tracking alone.
+mark probe
+console summon KF2VRReplay.MeleePhysicsProbe
+wait 1.5s
+expect log /KF2VR_PHYSPROBE kind=proxy .*body=True/ since probe
+# PhysX's own debug draw, so the shots show the body and the Zed shapes.
+console PXVIS COLLISION
+wait 0.5s
+shot proxy-idle pose
+repeat 4 {
+    pose right body offset (20, 45, -10) in body rot (-70, 70, 0) over 0.45s
+    wait 0.15s
+    pose right body offset (50, -30, -15) in body rot (-70, -60, 0) over 0.18s
+    wait 0.4s
+}
+do stance(right)
+wait 1.2s
+
+# 3. Slow push into a Clot: does the body meet it and stop?
+do face-clot($dist)
+mark push
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-120, 0, -5) in body rot (-70, 0, 0) over 0.6s
+wait 0.3s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, 0, -5) in body rot (-70, 0, 0) over 3s
+shot push-in pose
+wait 1.5s
+expect log /KF2VR_PHYSPROBE kind=enable zed=KFPawn_ZedClot/ since push
+expect log /KF2VR_PHYSPROBE kind=contact other=KFPawn_Zed/ since push
+do stance(right)
+wait 1.2s
+
+# 3b. Control: a Scrake, whose bodies stock already keeps live.
+console killzeds
+wait 1.5s
+spawn scrake dist 260
+wait until count(KFPawn_Monster) >= 1 timeout 8s soft
+goto nearest(Alive_KFPawn_ZedScrake) dist 125 face timeout 8
+mark scrake
+pose right nearest(Alive_KFPawn_ZedScrake) offset (-125, 0, 5) in body rot (-70, 0, 0) over 0.6s
+wait 0.3s
+pose right nearest(Alive_KFPawn_ZedScrake) offset (-60, 0, 5) in body rot (-70, 0, 0) over 3s
+shot scrake-push pose
+wait 1.5s
+expect log /KF2VR_PHYSPROBE kind=contact other=KFPawn_ZedScrake/ since scrake
+do stance(right)
+console killzeds
+wait 1.5s
+do face-clot($dist)
+
+# 4. Player-speed strikes, a fresh Clot each.
+mark swings
+do forehand(right)
+console killzeds
+wait 1.5s
+do face-clot($dist)
+do backhand(right)
+console killzeds
+wait 1.5s
+do face-clot($dist)
+do overhead(right)
+console killzeds
+wait 1.5s
+do face-clot($dist)
+do thrust(right)
+console killzeds
+wait 1.5s
+do face-clot($dist)
+do diagonal(right)
+wait 1.5s
+expect log /KF2VR_PHYSPROBE kind=contact other=KFPawn_Zed/ since swings
+do ready
+end

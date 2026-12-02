@@ -1,0 +1,28 @@
+# SW500 (Kvasir94's 11-01 report, #12): a hand that grabs the cylinder while the
+# X/A swing is still opening it must not stall or derail the reload. Letting
+# go lets the swing finish, so the cylinder opens and waits for the tilt.
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Revolver_SW500
+do ready
+do start-empty(right, left, R)
+press right primary 0.1s
+wait until reload.step == open timeout 2s
+move left to reload.target speed 120 tol 4 timeout 3
+hold left trigger
+hold left grip
+log reload.step R.action
+wait 0.6s
+log reload.step R.action
+release left trigger
+release left grip
+pose left body offset (35, -15, -25) over 0.3s
+wait 1s
+log reload.step R.action R.hint
+expect R.action >= 0.95
+expect reload.step == eject within 1s
+shot released-open pose
+end

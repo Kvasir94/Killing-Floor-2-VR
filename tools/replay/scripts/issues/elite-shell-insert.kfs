@@ -1,0 +1,49 @@
+# Elite (tactical) shell insert: with Support's Tactical Reload the pump
+# shotguns showed their shell insert point far from the gun. Top-up reload
+# with $perk (default Support): fetch a shell, then log where the entry ring
+# sits relative to the gun and the stock clip playing, and finish the reload.
+#   --weapons mb500,KFGameContent.KFWeap_Shotgun_DragonsBreath --var perk=KFPerk_Support
+#   compare: --var tactical=off (regular clips)
+setup map=KF-Outpost timeout=120 autoshot=on
+default perk=KFPerk_Support
+default skill=1
+default tactical=on
+default mag=2
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+perk $perk
+wait 1s
+# Support's Tactical Reload (index 1) plays Reload_Insert_Elite.
+skill $skill $tactical
+log perk perk_level
+draw right $weapon
+do ready
+setammo right mag $mag reserve 30
+wait 0.3s
+# Empty: open the port with the pump first (Reload_Open_Shell[_Elite]).
+if R.ammo == 0 { do pump-open(left, R) }
+log R.ammo R.capacity R.reserve R.anim
+do start-reload(right, R)
+mark reload
+repeat until reload.step == insert max 6 {
+    if reload.step == pouch {
+        release left grip
+        wait 0.1s
+        move left to reload.target speed 90 tol 6 timeout 6
+        hold left grip
+        wait 0.3s
+    }
+    wait 0.2s
+}
+log R.anim reload.step dist(reload.target, R.well) dist(reload.target, R.support) dist(reload.target, wrist.right)
+shot entry pose
+expect dist(reload.target, R.support) < 40
+trace R.anim reload.step dist(reload.target, R.support) every 0.1s for 20s
+do follow-reload(left, R, right)
+wait 0.5s
+log R.ammo R.reserve R.state R.anim
+expect R.ammo > $mag within 2s
+shot reloaded pose
+end

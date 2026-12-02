@@ -1,0 +1,75 @@
+# M32: once every chamber is loaded, a wrist flick or a palm slap shuts the
+# fore-end (R29, Kvasir94 11-01); a partial load still needs the grip close.
+#   python tools/replay/scripted.py --script tools/replay/scripts/m32-flick-slap.kfs --candidate <release> --matrix var.close=flick,slap,grip
+setup map=KF-Outpost timeout=120 autoshot=on
+default close=flick
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define close-flick(worker, gunhand) {
+    do flick-close($gunhand, R)
+}
+define close-slap(worker, gunhand) {
+    # Palm onto the open fore-end, then a fast stroke along its closing path
+    # with the hand open: a slap, not a grip.
+    move $worker to R.stroke speed 60 tol 2 timeout 4
+    wait 0.2s
+    stroke $worker R to 0 speed 150 timeout 1 soft
+}
+define close-grip(worker, gunhand) {
+    move $worker to R.stroke speed 60 tol 2 timeout 4
+    hold $worker grip
+    wait 0.1s
+    # The fore-end latches within 3% of shut (VRM32Action: Amount >= 0.97):
+    # the stroke's default 5% tolerance can stop just short of the latch.
+    stroke $worker R to 0 tol 0.01 timeout 5
+    release $worker grip
+}
+
+draw right KFGameContent.KFWeap_GrenadeLauncher_M32
+do ready
+do start-empty(right, left, R)
+do start-reload(right, R)
+mark reload
+# Tip the open cylinder back to dump it, then load every chamber; stop before
+# the close.
+repeat until R.m32_full == true max 30 {
+    if reload.step == eject {
+        pose right body offset (40, 15, -22) rot (-10, 0, 0) over 0.2s
+        pose right body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+        wait 0.8s
+        shot dumped pose
+        pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+    }
+    if reload.step == pouch {
+        move left to reload.target speed 90 tol 6 timeout 6
+        hold left grip
+        wait 0.3s
+    }
+    if reload.step == insert {
+        move left reload.held to reload.target speed 45 tol 2 timeout 6 align
+        move left reload.held to reload.seat speed 25 tol 1 timeout 4 align
+        wait 0.25s
+        release left grip
+        wait 0.3s
+    }
+    if reload.step == none { wait 0.4s }
+    wait 0.15s
+}
+expect R.m32_full == true
+snap R.capacity as cap
+expect R.ammo == @cap
+shot full pose
+log R.action R.hint
+
+do close-$close(left, right)
+wait 1.0s
+shot closed pose
+log R.ammo R.action R.state R.done
+expect R.done == true within 3s
+expect R.ammo == @cap
+press right trigger 60ms
+wait 0.4s
+expect R.ammo < @cap within 2s
+end

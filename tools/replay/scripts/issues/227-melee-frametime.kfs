@@ -1,0 +1,49 @@
+# Issue #227: frame time while swinging. The per-blade hit zones sweep up to
+# 96 rails per swing on wide weapons (Abomination Axe, Scythe); this traces
+# frame_ms every 0.05 s through four Zed-aimed forehands, so a weapon's swing
+# frames can be compared with the Katana's (or any light weapon's) in the
+# trace lines; an air phase (no Zeds) isolates the sweep's own cost from
+# gore and ragdolls. Flat-screen replay timing, warm, not headset timing.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-frametime.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana,KFGameContent.KFWeap_Edged_AbominationAxe,KFGameContent.KFWeap_Edged_Scythe
+setup map=KF-Outpost timeout=200 autoshot=off stall=0 res=1280x720
+preset advanced
+default dist=110
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+draw right $weapon
+do ready
+do face-clot($dist)
+do stance(right)
+wait 1s
+mark idle
+trace frame_ms every 0.05s for 3s
+wait 3s
+mark swings
+trace frame_ms every 0.05s for 20s
+repeat 4 {
+    # One forehand can kill the Clot (the Katana's does): a fresh one to
+    # swing at, so every swing has a Zed in its path. Its spawn shows in the
+    # trace as the gap before that swing.
+    if count(Alive_KFPawn_ZedClot_Alpha) == 0 {
+        do face-clot($dist)
+        do stance(right)
+    }
+    do forehand(right)
+}
+wait 1s
+# Air swings, nothing to hit: the sweep's own cost, without gore or ragdolls.
+console killzeds
+wait 2s
+mark air
+trace frame_ms every 0.05s for 10s
+repeat 6 {
+    pose right body offset (20, 45, -10) in body rot (-70, 70, 0) over 0.45s
+    wait 0.15s
+    pose right body offset (50, -30, -15) in body rot (-70, -60, 0) over 0.18s
+    wait 0.4s
+}
+do ready
+end

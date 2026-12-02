@@ -1,0 +1,34 @@
+# Issue #167 (R63, replaces R32): the crossbows have no pump step. After a
+# shot the bolt is taken from the pouch, laid on the rail against the forward
+# string and pushed back; the string draws back with it and the gun is loaded
+# and cocked at the seat. No button is needed and the pump is never worked.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/167-crossbow-pump-forward.kfs #     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Bow_Crossbow,KFGameContent.KFWeap_HRG_Crossboom
+setup map=KF-Outpost timeout=180 autoshot=on res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_RELOAD_PRESS/
+
+draw right $weapon
+do ready
+look yaw=10 pitch=-30 over 0.3s
+press right trigger 60ms
+wait 1s
+expect R.ammo == 0
+log R.state R.reloading reload.step R.cock
+# Straight to the pouch: the squeeze starts the reload and hands over a bolt.
+move left to pouch.left speed 90 tol 6 timeout 6
+hold left grip
+wait 0.4s
+log L.carry R.reloading reload.step R.cock
+expect R.reloading == true within 1s
+expect R.cock == 0
+shot bolt-in-hand pose
+trace R.cock reload.step R.ammo every 0.1s for 20s
+# The shared macro carries the load to its entry and pushes it home.
+do follow-reload(left, R, right)
+log R.ammo R.state R.cock
+expect R.ammo == 1 within 3s
+expect R.cock == 1 within 1s
+shot loaded pose
+end

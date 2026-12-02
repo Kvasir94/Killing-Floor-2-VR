@@ -1,0 +1,28 @@
+# Issue #31 (Kvasir94, 11-01): trader buys and walk-over pickups go into
+# inventory and never replace or fill what is in the hands; only a gravity
+# grab or a close manual grab puts an item in a hand.
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+do ready
+dosh 10000
+log R.held L.held
+# Empty hands: a purchase stays in inventory.
+buy KFGameContent.KFWeap_Rifle_Winchester1894
+wait 2s
+log R.held L.held count(KFWeap_Rifle_Winchester1894)
+expect count(KFWeap_Rifle_Winchester1894) > 0
+shot empty-hands-buy pose
+# A held gun stays held; the other hand stays empty.
+draw right KFGameContent.KFWeap_Pistol_9mm
+expect R.held == KFWeap_Pistol_9mm within 3s
+buy KFGameContent.KFWeap_AssaultRifle_AR15
+wait 2s
+log R.held L.held count(KFWeap_AssaultRifle_AR15)
+expect count(KFWeap_AssaultRifle_AR15) > 0
+expect R.held == KFWeap_Pistol_9mm
+expect L.held == none
+shot held-gun-buy pose
+end

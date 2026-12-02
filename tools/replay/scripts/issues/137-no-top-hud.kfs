@@ -1,0 +1,30 @@
+# Issue #137: no floating session panel above the view, with the watch on or
+# off, and no flat stock widget between the eyes. The watch-on run is the
+# control that the spatial HUD shows up in the capture at all.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/137-no-top-hud.kfs --candidate <release> --weapons 9mm --matrix bWristwatchHUD=True,False
+setup map=KF-Outpost timeout=120 autoshot=off res=1920x1080
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+wait 2s
+shot ahead pose
+look pitch=20 over 0.4s
+wait 0.5s
+shot up-20 pose
+look pitch=35 over 0.3s
+wait 0.5s
+shot up-35 pose
+look pitch=0 over 0.3s
+# Watch face toward the eye.
+pose left body offset (30, -6, -10) rot (0, 40, -70) over 0.4s
+wait 0.5s
+shot watch pose
+do ready
+do start-empty(right, left, R)
+wait 0.5s
+shot ahead-empty pose
+wait 1.5s
+end

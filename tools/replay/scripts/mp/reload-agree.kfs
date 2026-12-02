@@ -1,0 +1,35 @@
+# Dedicated server, one gun in the right hand: fire it dry, reload it
+# physically with the left hand, fire again, and check after every step that
+# the owner and the authority hold the same counts. Interrupted variant drops
+# the fetched magazine back and reloads again.
+# Issues #54 (9mm/M14 reloads on a dedicated host), #43 (owner waits), #53 (pump guns).
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/reload-agree.kfs --candidate <release> --weapons 9mm,KFGameContent.KFWeap_Rifle_M14EBR,mb500
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /phase=expired|paired_reload phase=refused/
+
+draw right $weapon
+do ready
+wait 1s
+do agree(R)
+shot drawn pose
+do fire-agree(right, R, 3)
+do start-empty(right, left, R)
+do agree(R)
+if R.pump == true {
+    if R.ammo == 0 { do pump-open(left, R) }
+}
+do net-reload(right, left, R)
+shot reloaded pose
+do fire-agree(right, R, 2)
+# A second reload must not be refused on a stale count.
+do start-empty(right, left, R)
+if R.pump == true {
+    if R.ammo == 0 { do pump-open(left, R) }
+}
+do net-reload(right, left, R)
+do fire-agree(right, R, 1)
+end

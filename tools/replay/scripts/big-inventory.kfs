@@ -1,0 +1,21 @@
+# Large-inventory stress (issue #67): grant and cycle many guns through the
+# right hand while watching for crashes, hangs and memory growth.
+setup map=KF-Outpost timeout=600 autoshot=off
+watch frame_ms < 250
+forbid log /Critical:|Assertion failed/
+include lib/common.kfs
+
+repeat 2 {
+    draw right KFGameContent.KFWeap_Pistol_9mm
+    draw right KFGameContent.KFWeap_AssaultRifle_AR15
+    draw right KFGameContent.KFWeap_Shotgun_MB500
+    draw right KFGameContent.KFWeap_Rifle_CenterfireMB464
+    draw right KFGameContent.KFWeap_AssaultRifle_Thompson
+    draw right KFGameContent.KFWeap_Pistol_Deagle
+    draw right KFGameContent.KFWeap_GrenadeLauncher_HX25
+    draw right KFGameContent.KFWeap_Revolver_Rem1858
+    do ready
+    log R.held frame_ms
+}
+shot after-cycling
+end

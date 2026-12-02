@@ -1,0 +1,28 @@
+# Issue #122: a dropped magazine stays while its gun lies on the floor still
+# owned, and still fits when the gun is picked back up.
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do start-partial(right, left, R)
+do remove-mag(right, left, R)
+wait 1s
+snap count(VRWorldDropMagazine) as mags
+log count(VRWorldDropMagazine)
+expect count(VRWorldDropMagazine) >= 1
+release right grip
+wait 3s
+log R.held count(VRWorldDropGun) count(VRWorldDropMagazine)
+expect R.held == none
+expect count(VRWorldDropMagazine) == @mags
+shot gun-and-mag-on-floor pose
+move right to nearest(VRWorldDropGun) speed 120 tol 8 timeout 6 track
+hold right grip
+wait until R.held != none timeout 3s
+do ready
+expect count(VRWorldDropMagazine) == @mags
+end

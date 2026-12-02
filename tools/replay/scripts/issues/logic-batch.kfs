@@ -1,0 +1,64 @@
+# Logic replays for needs-retest issues, one case per weapon; each weapon
+# runs its issue's macro from issues/logic/. A pass closes the pure
+# logic issues (#22 #36 #38 #39 #46 #81 #82 #132 #135); the rest is evidence.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/logic-batch.kfs --candidate <release> --wait 3600 \
+#     --weapons KFGameContent.KFWeap_Shotgun_ElephantGun,KFGameContent.KFWeap_Pistol_HRGScorcher,...
+# Run 9mm again with --matrix bGrabReleasesMagazine=True --var grab=releases for the #135 on half.
+setup map=KF-Outpost timeout=300 autoshot=on
+# #135: keeps (setting off) or releases (--var grab=releases with the setting on).
+default grab=keeps
+preset advanced
+# #132: a dropped unseated shell must cost nothing with the loss rule off.
+set bLoseReloadAmmo=False
+# #31: world drops and floor pickups.
+set bWorldWeaponDrops=True bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+include logic/22-36-waits-for-open.kfs
+include logic/38-famas-guide-start.kfs
+include logic/39-finish-at-70.kfs
+include logic/46-cylinder-tilt.kfs
+include logic/60-reloads.kfs
+include logic/81-close-empty-revolver.kfs
+include logic/82-brawlers-button.kfs
+include logic/132-two-shells.kfs
+include logic/135-new-mag-releases-old.kfs
+include logic/31-hold-latch.kfs
+include logic/evidence.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+log R.held R.ammo R.capacity R.reserve R.family
+if R.held == KFWeap_Shotgun_ElephantGun { do waits-for-open(right, left, R) }
+if R.held == KFWeap_Pistol_HRGScorcher { do waits-for-open(right, left, R) }
+if R.held == KFWeap_AssaultRifle_FAMAS { do famas-guide-start(right, left, R) }
+if R.held == KFWeap_Flame_Flamethrower { do finish-at-70(right, left, R) }
+if R.held == KFWeap_Rifle_RailGun { do finish-at-70(right, left, R) }
+if R.held == KFWeap_Revolver_SW500 { do cylinder-tilt(right, left, R) }
+if R.held == KFWeap_HRG_Revolver_Buckshot { do cylinder-tilt(right, left, R) }
+if R.held == KFWeap_Pistol_9mm {
+    do partial-mag-rack(right, left, R)
+    do grab-$grab-old(right, left, R)
+}
+if R.held == KFWeap_Ice_FreezeThrower { do empty-reload(right, left, R) }
+if R.held == KFWeap_HRG_Healthrower { do empty-reload(right, left, R) }
+if R.held == KFWeap_HRG_CranialPopper { do empty-reload(right, left, R) }
+if R.held == KFWeap_Rifle_Winchester1894 {
+    do empty-reload(right, left, R)
+    do partial-reload(right, left, R)
+}
+if R.held == KFWeap_Rifle_CenterfireMB464 {
+    do empty-reload(right, left, R)
+    do partial-reload(right, left, R)
+}
+if R.held == KFWeap_Pistol_ChiappaRhino {
+    do close-empty-revolver(right, left, R)
+    do start-reload(right, R)
+    do follow-reload(left, R, right)
+    expect R.ammo > 0 within 3s
+    do aim-away(right)
+}
+if R.held == KFWeap_HRG_BlastBrawlers { do brawlers-button(right, left, R) }
+if R.held == KFWeap_Shotgun_DoubleBarrel { do two-shells(right, left, R) }
+if R.held == KFWeap_AssaultRifle_AR15 { do hold-latch(right) }
+end

@@ -1,0 +1,56 @@
+# Dedicated server: perk XP earned online sticks across a relaunch (#74).
+# Run on a ranked dedicated server with natural wave Zeds, twice:
+#   --var phase=earn   logs every perk's XP, shoots wave Zeds with the perk's
+#                      starting Winchester (Sharpshooter XP), logs again
+#   --var phase=check  in a fresh client launch, logs every perk's XP to compare
+#   python tools/replay/scripted_mp.py --fixture mp --zeds --script tools/replay/scripts/mp/xp-persist.kfs --candidate <release> --var phase=earn
+# Compare the earn run's last log line with the check run's.
+setup map=KF-Outpost timeout=900 autoshot=off stall=0
+default phase=earn
+include ../lib/common.kfs
+include ../lib/mp.kfs
+define log-xp {
+    log perk perk_level xp xp.KFPerk_Berserker xp.KFPerk_Commando xp.KFPerk_Support xp.KFPerk_FieldMedic xp.KFPerk_Demolitionist xp.KFPerk_Firebug xp.KFPerk_Gunslinger xp.KFPerk_Sharpshooter xp.KFPerk_SWAT xp.KFPerk_Survivalist
+}
+define kill-one {
+    wait until count(KFPawn_Monster) > 0 timeout 45s soft
+    # Let the Zed come to the player (god mode keeps the player alive), then
+    # face it and shoot it at chest height, cycling the lever between shots.
+    wait until nearest(KFPawn_Monster).dist < 300 timeout 60s soft
+    repeat until nearest(KFPawn_Monster).health <= 0 max 12 {
+        look at nearest(KFPawn_Monster) over 0.15s
+        # Point the held gun's own bore at the Zed (aim ... bore): the
+        # controller axis sits well off the bore, and shots along it miss.
+        aim right at nearest(KFPawn_Monster) bore
+        wait 0.2s
+        # A trigger press during the empty gun's stock reload interrupts it
+        # before a round goes in: let it load first.
+        if R.ammo == 0 { wait until R.ammo > 0 timeout 8s soft }
+        press right trigger 60ms
+        wait 0.3s
+        if R.needs_cycle == true { do cycle(left, R) }
+    }
+    wait 1s
+}
+define phase-earn {
+    # Server-side god mode (NetScriptAgent): wave Zeds otherwise kill the player.
+    console god
+    draw right KFGameContent.KFWeap_Rifle_Winchester1894 timeout 15
+    do ready
+    do log-xp
+    snap xp as before
+    # Clear the whole first wave, so the wave ends and the game commits the
+    # wave's XP the stock way before this client leaves.
+    repeat 40 { do kill-one }
+    wait 20s
+    do log-xp
+    expect xp > @before within 5s
+    log count(KFPawn_Monster)
+}
+define phase-check {
+    do ready
+    wait 3s
+    do log-xp
+}
+do phase-$phase
+end

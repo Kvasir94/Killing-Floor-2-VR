@@ -1,0 +1,26 @@
+# #124: the 9mm laser dot on a bright map (KF-Outpost snow) near, at about
+# 20 ft, about 50 ft and on the far wall. Aims right of the practice dummies
+# so the beam reaches open snow; the view follows the gun.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/124-laser-distance.kfs --candidate <release> --weapons 9mm --fixture visual
+setup map=KF-Outpost timeout=120 autoshot=off res=1920x1080
+preset advanced
+set bWeaponLasers=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define aim(pitch, label) {
+    pose right body offset (40, 8, -12) rot ($pitch, 28, 0) over 0.4s &
+    look yaw=28 pitch=$pitch over 0.4s
+    sync
+    wait 0.8s
+    shot $label pose
+}
+
+draw right $weapon
+do ready
+wait 0.5s
+do aim(-25, near-6ft)
+do aim(-11, mid-20ft)
+do aim(-5, far-50ft)
+do aim(2, wall)
+end

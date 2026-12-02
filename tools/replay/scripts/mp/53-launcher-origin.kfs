@@ -1,0 +1,31 @@
+# Issue #53 (launcher half): on a dedicated server an authority-spawned shot
+# (Seal Squeal, RPG-7, M79 ...) starts at the streamed muzzle and flies along
+# the held bore, not from or along the head. The head looks up 60 degrees
+# while the gun stays level, then fires; the projectile must start near the
+# gun hand and fly roughly level.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/53-launcher-origin.kfs --candidate <release> --clients 1 \
+#     --weapons KFGameContent.KFWeap_RocketLauncher_SealSqueal,KFGameContent.KFWeap_GrenadeLauncher_M79,KFGameContent.KFWeap_RocketLauncher_RPG7
+setup map=KF-Outpost timeout=120 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+look yaw=0 pitch=60 over 0.3s
+wait 0.6s
+snap count(KFProjectile) as p0
+press right trigger 0.1s
+wait 0.12s
+log count(KFProjectile) nearest(KFProjectile).class nearest(KFProjectile).pitch nearest(KFProjectile).yaw dist(nearest(KFProjectile),wrist.right) dist(nearest(KFProjectile),head) pawn.yaw
+expect count(KFProjectile) > @p0
+# Level flight along the gun, not up along the view.
+expect nearest(KFProjectile).pitch < 25
+expect nearest(KFProjectile).pitch > -25
+shot fired pose
+look yaw=0 pitch=0 over 0.3s
+wait 0.5s
+do agree(R)
+end

@@ -1,0 +1,49 @@
+# Issue #10: environment outlines and reflective patterns show through the
+# hands (not the watch or guns). The show-through changes as the hand moves
+# slightly, so each view takes two shots with the hands nudged a few cm
+# between them, then repeats with screen-space reflections off, with HBAO off,
+# and with both off, so the captures show which screen effect draws through.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/10-see-through-hands.kfs --candidate <release> --weapons 9mm --wait 1800
+setup map=KF-BurningParis timeout=240 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define hands-up {
+    pose left body offset (32, -10, -4) rot (0, 20, -80) over 0.4s &
+    pose right body offset (34, 10, -4) rot (0, -20, 80) over 0.4s
+    sync
+}
+define pair(tag, view) {
+    do hands-up
+    wait 1s
+    shot $tag-$view-a pose
+    nudge left (0, 3, 2) in body over 0.3s &
+    nudge right (0, -3, 2) in body over 0.3s
+    sync
+    wait 0.5s
+    shot $tag-$view-b pose
+}
+define views(tag) {
+    look yaw=0 pitch=0 over 0.3s
+    do pair($tag, ahead)
+    look yaw=-60 pitch=5 over 0.4s
+    do pair($tag, left)
+    look yaw=60 pitch=5 over 0.4s
+    do pair($tag, right)
+    look yaw=0 pitch=0 over 0.3s
+}
+
+wait 2s
+do views(effects-on)
+console scale set AllowScreenSpaceReflections False
+wait 1s
+do views(ssr-off)
+console scale set AllowScreenSpaceReflections True
+console scale set HBAO False
+console scale set AmbientOcclusion False
+wait 1s
+do views(ao-off)
+console scale set AllowScreenSpaceReflections False
+wait 1s
+do views(both-off)
+end

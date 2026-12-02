@@ -1,0 +1,68 @@
+# Issue #214 (M1014: bolt release does nothing after an empty gun takes one
+# shell). Manual reloads, Standard ammo, as the tester played. Fire dry, start
+# the reload with the empty trigger, load one shell into the open port, then
+# release the locked-back bolt the way a player reaches for it: grip the
+# charging handle (RW_Bolt) and pull it back and let it go.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/214-m1014-empty-one-shell.kfs \
+#     --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=200 autoshot=on res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Shotgun_M4
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+trace R.anim R.ammo R.state reload.step reload.actions R.finish_profile R.action every 0.2s for 60s
+# Empty trigger reloads (Manual): once the last shot's firing state ends,
+# the dry trigger starts the reload.
+wait until R.state == Active timeout 2s
+wait 0.3s
+press right trigger 60ms
+wait 0.8s
+expect R.reloading == true
+log reload.step reload.actions R.state R.reloading
+# Fetch one shell and seat it in the port.
+repeat until R.ammo >= 1 max 6 {
+    if reload.step == pouch {
+        release left grip
+        wait 0.1s
+        move left to reload.target speed 90 tol 6 timeout 6
+        hold left grip
+        wait 0.3s
+    }
+    if reload.step == insert {
+        move left reload.held to reload.target speed 45 tol 2 timeout 6 align track
+        repeat until reload.step != insert max 3 {
+            move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+            wait until reload.step != insert timeout 1s soft
+        }
+        release left grip
+        wait 0.3s
+    }
+    wait 0.2s
+}
+log R.ammo reload.step reload.actions R.finish_profile R.state
+shot one-shell pose
+expect R.ammo == 1
+# The tester's motion: grip the charging handle, pull back, let go.
+move left to R.bone(RW_Bolt) speed 60 tol 2 timeout 5
+shot at-handle pose
+hold left grip
+wait 0.15s
+nudge left (-4, 0, 0) in bore over 0.2s
+log R.finish_profile R.action reload.step reload.actions
+release left grip
+wait 0.6s
+log R.finish_profile R.action reload.step reload.actions R.state
+shot after-handle pose
+expect R.finish_profile == -1 within 1s
+# Finish loading (the tube takes the rest) and fire one.
+do follow-reload(left, R, right)
+log R.ammo R.state R.needs_rack
+press right trigger 60ms
+wait 0.4s
+log R.ammo
+expect R.ammo >= 1
+end

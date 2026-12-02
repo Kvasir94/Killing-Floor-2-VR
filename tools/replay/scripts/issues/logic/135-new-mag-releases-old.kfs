@@ -1,0 +1,26 @@
+# Issue #135: NEW MAG RELEASES OLD (bGrabReleasesMagazine). Off: a pouch
+# grab leaves the seated magazine alone. On: the grab releases it through
+# the ordinary release path and the new one seats normally.
+define pouch-grab-seated(gunhand, worker, gun) {
+    do start-partial($gunhand, $worker, $gun)
+    snap count(VRWorldDropMagazine) as mags
+    move $worker to pouch.left speed 90 tol 6 timeout 6
+    hold $worker grip
+    wait 0.8s
+    log $gun.mag_out count(VRWorldDropMagazine) reload.step $gun.ammo
+    shot pouch-grab pose
+}
+define grab-keeps-old(gunhand, worker, gun) {
+    do pouch-grab-seated($gunhand, $worker, $gun)
+    expect $gun.mag_out == false
+    expect count(VRWorldDropMagazine) == @mags
+    release $worker grip
+    wait 0.5s
+}
+define grab-releases-old(gunhand, worker, gun) {
+    do pouch-grab-seated($gunhand, $worker, $gun)
+    expect $gun.mag_out == true
+    expect count(VRWorldDropMagazine) > @mags within 2s
+    do follow-reload($worker, $gun, $gunhand)
+    expect $gun.done == true within 3s
+}

@@ -1,0 +1,43 @@
+# Issue #110: Rhino shots seemed to follow the head (HMD) rather than the
+# muzzle. A fresh Clot stands ahead; the gun's own shot axis (`aim ... bore`,
+# the fire origin and aim the native shot hooks use) is held on it while the
+# head looks away (--var head=sky: straight up; side: far left and up) or at
+# it (head=target), and one shot is fired. Muzzle-directed shots hit it;
+# head-directed shots go where the head looks. The .500 and the 9mm cover the
+# instant-hit pistols, the Rhino the projectile ones.
+# `aim ... at` without `bore` points the controller axis, which sits about
+# 20 degrees above a pistol's bore: it is no test of where a gun shoots.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/110-rhino-aims-from-muzzle.kfs \
+#     --candidate <release> --weapons KFGameContent.KFWeap_Pistol_ChiappaRhino,KFGameContent.KFWeap_Revolver_SW500,9mm \
+#     --matrix var.head=sky,side,target
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+default head=sky
+
+define head-sky { look yaw=0 pitch=70 over 0.4s }
+define head-side { look yaw=-80 pitch=40 over 0.4s }
+define head-target { look at nearest(Alive_KFPawn_ZedClot_Alpha) over 0.4s }
+
+draw right $weapon
+do ready
+wait 1s
+look yaw=0 pitch=0 over 0.3s
+wait 0.3s
+spawn clot dist 250
+wait 1s
+expect count(Alive_KFPawn_ZedClot_Alpha) > 0
+do head-$head
+wait 0.5s
+aim right at nearest(Alive_KFPawn_ZedClot_Alpha) bore
+shot aimed pose
+# A 9mm round does not drop a Clot alone: keep firing on the bore.
+repeat until count(Alive_KFPawn_ZedClot_Alpha) == 0 max 8 {
+    aim right at nearest(Alive_KFPawn_ZedClot_Alpha) bore
+    press right trigger 60ms
+    wait 0.6s
+    log R.ammo nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+expect count(Alive_KFPawn_ZedClot_Alpha) == 0
+end

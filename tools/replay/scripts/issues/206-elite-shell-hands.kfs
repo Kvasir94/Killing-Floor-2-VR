@@ -1,0 +1,52 @@
+# Issue #206: with Support Tactical Reload the pump shotguns showed their
+# elite shell insert point far from the gun. elite-shell-insert.kfs with the
+# gun in either hand (--var gh=left --var wk=right --var hx=L) and an empty or
+# partial tube (--var mag=0), solo or on the dedicated server (scripted_mp.py).
+#   --weapons mb500,KFGameContent.KFWeap_Shotgun_DragonsBreath --var perk=KFPerk_Support
+#   compare: --var tactical=off (regular clips)
+setup map=KF-Outpost timeout=120 autoshot=on
+default perk=KFPerk_Support
+default skill=1
+default tactical=on
+default mag=2
+default gh=right
+default wk=left
+default hx=R
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+perk $perk
+wait 1s
+# Support's Tactical Reload (index 1) plays Reload_Insert_Elite.
+skill $skill $tactical
+log perk perk_level
+draw $gh $weapon
+do ready
+setammo $gh mag $mag reserve 30
+wait 0.3s
+# Empty: open the port with the pump first (Reload_Open_Shell[_Elite]).
+if $hx.ammo == 0 { do pump-open($wk, $hx) }
+log $hx.ammo $hx.capacity $hx.reserve $hx.anim
+do start-reload($gh, $hx)
+mark reload
+repeat until reload.step == insert max 6 {
+    if reload.step == pouch {
+        release $wk grip
+        wait 0.1s
+        move $wk to reload.target speed 90 tol 6 timeout 6
+        hold $wk grip
+        wait 0.3s
+    }
+    wait 0.2s
+}
+log $hx.anim reload.step dist(reload.target, $hx.well) dist(reload.target, $hx.support) dist(reload.target, wrist.$gh)
+shot entry pose
+expect dist(reload.target, $hx.support) < 40
+trace $hx.anim reload.step dist(reload.target, $hx.support) every 0.1s for 20s
+do follow-reload($wk, $hx, $gh)
+wait 0.5s
+log $hx.ammo $hx.reserve $hx.state $hx.anim
+expect $hx.ammo > $mag within 2s
+shot reloaded pose
+end

@@ -1,0 +1,10 @@
+# Issue #136 (playtest 011320 finding 5): the headset GRAPHICS PRESET read
+# CUSTOM on a fresh install launched with the Quality preset. Logs the label
+# and, for each tier, the settings groups that do not match it.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/136-preset-custom.kfs --candidate <release> --weapons 9mm
+setup map=KF-Outpost timeout=90 autoshot=off
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+wait 3s
+log graphics_preset
+end

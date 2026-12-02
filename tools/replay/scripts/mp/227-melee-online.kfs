@@ -1,0 +1,66 @@
+# Issue #227 (the approved VR melee plan) on a dedicated server: the same
+# swings as issues/227-melee-bench.kfs must land on the authority, which no
+# longer refuses hits by reach, bounds, sight or rate (plan Q8). Each case
+# checks the Zed's replicated health drops after the swing, and no
+# KF2VR_MELEE_SERVER refused line appears on the server or the client.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/227-melee-online.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana,KFGameContent.KFWeap_Edged_FireAxe --clients 1
+setup map=KF-Outpost timeout=240 autoshot=off stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_MELEE_SERVER refused/
+
+define fresh() {
+    spawn clot dist 180
+    wait until count(KFPawn_Monster) >= 1 timeout 8s
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+}
+
+define start(hand) {
+    hold $hand grip
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -120, -60) in body rot (0, 0, 0) over 0.35s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 1.0s
+    wait 0.2s
+}
+
+console god
+draw right $weapon
+do ready
+
+mark case_cut
+repeat 3 {
+    do fresh()
+    do start(right)
+    snap nearest(Alive_KFPawn_ZedClot_Alpha).health as before
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.12s
+    wait 0.6s
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_cut
+
+mark case_heavy
+do fresh()
+hold right grip
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-70, -150, -20) in body rot (0, 0, 0) over 0.35s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-40, -140, -40) in body rot (-35, 0, 0) over 1.0s
+wait 0.2s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 90, -60) in body rot (-35, 0, 0) over 0.15s
+wait 0.6s
+log nearest(KFPawn_ZedClot_Alpha).health
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* heavy=1/ since case_heavy
+
+mark case_thrust
+spawn clot dist 180 yaw 60
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+wait 1s
+goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 110 face timeout 6
+hold right grip
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-110, 0, -10) in body rot (0, 0, 0) over 0.35s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-110, 0, -10) in body rot (-70, 0, 0) over 1.0s
+wait 0.3s
+log nearest(Alive_KFPawn_ZedClot_Alpha).health
+move right right.blade to zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (10, 0, -5) in body speed 600 tol 8 timeout 0.6
+wait 0.6s
+log nearest(KFPawn_ZedClot_Alpha).health
+do ready
+end

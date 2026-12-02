@@ -1,0 +1,35 @@
+# Macros for scripts run on a dedicated server (tools/replay/scripted_mp.py).
+# Include after common.kfs. NetScriptRunner adds hand probes read from the
+# authority: srv_ammo, srv_reserve, srv_weapon, and ammo_agree (the owner's
+# magazine and reserve equal the server's for the gun that hand holds).
+
+# The owner and the authority settle on the same counts for a hand's gun.
+# Replication is not instant: allow a second, then record a verdict.
+define agree(gun) {
+    expect $gun.ammo_agree == true within 2s
+    log $gun.ammo $gun.srv_ammo $gun.reserve $gun.srv_reserve $gun.srv_weapon
+}
+
+# Fire a few rounds and check that each shot is counted the same on both sides.
+define fire-agree(trigger, gun, shots) {
+    repeat $shots {
+        press $trigger trigger 60ms
+        wait 150ms
+    }
+    wait 0.4s
+    do agree($gun)
+}
+
+# One full physical reload from empty with the worker hand, checked against
+# the authority: paid once, and the owner holds what the server holds.
+define net-reload(trigger, worker, gun) {
+    snap $gun.srv_reserve as srv_before
+    do start-reload($trigger, $gun)
+    mark reload
+    do follow-reload($worker, $gun, $trigger)
+    wait 0.5s
+    expect $gun.mag_out == false within 2s
+    expect $gun.ammo > 0 within 2s
+    do agree($gun)
+    expect $gun.srv_reserve < @srv_before
+}

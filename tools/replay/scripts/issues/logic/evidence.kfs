@@ -1,0 +1,21 @@
+# Evidence only (these issues still need the headset): #44/#55 lever rifles
+# (SPX, Winchester) partial reloads, #52 Head Hunter open/load/close, #110
+# Rhino shot direction with the gun turned away from the head.
+define partial-reload(gunhand, worker, gun) {
+    do start-partial($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    do follow-reload($worker, $gun, $gunhand)
+    log $gun.ammo $gun.capacity $gun.state $gun.action
+    expect $gun.done == true within 3s
+}
+define aim-away(gunhand) {
+    look yaw=0 pitch=0 over 0.2s
+    pose $gunhand body offset (40, 15, -22) rot (0, 35, 0) over 0.3s
+    wait 0.3s
+    press $gunhand trigger 40ms
+    log pawn.yaw pawn.view_yaw nearest(KFProjectile).yaw nearest(KFProjectile).pitch nearest(KFProjectile).class
+    wait 0.1s
+    log nearest(KFProjectile).yaw nearest(KFProjectile).class
+    shot aim-away pose
+    pose $gunhand body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+}

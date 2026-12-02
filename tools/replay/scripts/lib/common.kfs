@@ -1,0 +1,570 @@
+# Shared poses and moves. Units are centimetres; body offsets are
+# (forward, right, up) from the eye, turned with the body.
+# Macros take hands as left/right and guns by the hand that holds them (L/R).
+
+define ready {
+    pose left body offset (35, -15, -25) rot (0, 0, 0) over 0.3s &
+    pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+    sync
+}
+
+# Work a pump action: the production pump only moves for the support hand
+# (VRManualPump.UpdateHand), so take a support grip on the gun's own support
+# zone first and keep it. The stroke is closed-loop on the pump's own travel
+# (pump_pull, 0 forward .. 1 rear): pull back until it latches at the rear,
+# then push forward until it closes, since the gun yields to a two-handed pull.
+define pump(worker, gun) {
+    if $worker.supports == none {
+        move $worker to $gun.support speed 90 tol 3 timeout 4 align
+        hold $worker grip
+        wait until $worker.supports != none timeout 1.5s
+    }
+    repeat until $gun.pump_pull >= 0.97 max 12 {
+        nudge $worker (-2, 0, 0) in bore over 0.04s
+    }
+    repeat until $gun.pump_pull <= 0.03 max 12 {
+        nudge $worker (2, 0, 0) in bore over 0.04s
+        log $gun.pump_pull $gun.pump_engaged $worker.supports $worker.grip
+    }
+    wait until $gun.needs_pump == false timeout 1s
+}
+
+# Cycle a hand-worked bolt or lever after a shot: grip its handle and run it
+# open and closed along its own sampled path.
+define cycle(worker, gun) {
+    move $worker to $gun.stroke speed 80 tol 3 timeout 4
+    # Bolts take the trigger as well as the grip (the open step's hold;
+    # with the grip alone the Mosin bolt never moves).
+    hold $worker trigger
+    hold $worker grip
+    wait 0.1s
+    stroke $worker $gun to 1
+    stroke $worker $gun to 0
+    release $worker grip
+    release $worker trigger
+    wait 0.15s
+}
+
+# Levers that belong to the trigger grip (Winchester, MB464): the worker
+# holds the fore-end and the trigger hand swings the lever open and shut.
+define lever-cycle(worker, gun, gunhand) {
+    move $worker to $gun.support speed 90 tol 3 timeout 4 align
+    hold $worker grip
+    wait until $worker.supports != none timeout 1.5s soft
+    stroke $gunhand $gun to 1 speed 40 timeout 4 soft
+    stroke $gunhand $gun to 0 speed 40 timeout 4 soft
+    release $worker grip
+    wait 0.15s
+}
+
+# Loose one arrow from the compound bow: the worker takes the string at the
+# nock with its trigger, draws straight back along the bore, and lets go
+# (VRCompoundBowInput: a draw over 5 UU fires).
+# Nock an arrow on a bow with nothing on the string (bow_phase 0, so bow.nock
+# is unresolved): take one from the pouch (the loaded-bow carry costs nothing),
+# seat it on the nock, then let go so the trigger can draw.
+define bow-nock(worker, gun) {
+    move $worker to pouch.$worker speed 90 tol 6 timeout 6
+    hold $worker grip
+    wait 0.3s
+    move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align
+    move $worker reload.held to reload.seat speed 25 tol 1 timeout 4 align
+    wait until $gun.bow_phase == 2 timeout 2s soft
+    release $worker grip
+    wait 0.2s
+}
+
+define bow-shot(worker, gun) {
+    if $gun.bow_phase == 0 { do bow-nock($worker, $gun) }
+    move $worker to bow.nock speed 60 tol 3 timeout 4
+    hold $worker trigger
+    wait 0.15s
+    nudge $worker (-55, 0, 0) in bore over 0.6s
+    wait 0.25s
+    shot bow-drawn pose
+    release $worker trigger
+    wait 0.5s
+}
+
+# Fire a gun until it is dry (stock firing; no ammo writes), pumping between
+# shots on pump actions.
+define empty(trigger, worker, gun) {
+    # Automatics: hold the trigger and let the gun run dry at its own rate;
+    # a gun still firing after the first half second keeps the trigger held.
+    hold $trigger trigger
+    wait 0.5s
+    snap $gun.ammo as held_ammo
+    wait 0.5s
+    if $gun.ammo < @held_ammo {
+        wait until $gun.ammo == 0 timeout 20s soft
+    }
+    release $trigger trigger
+    wait 0.2s
+    repeat until $gun.ammo == 0 max 200 {
+        if $gun.bow == true { do bow-shot($worker, $gun) }
+        press $trigger trigger 60ms
+        wait 90ms
+        # The last shot leaves a pump or bolt open on an empty gun (the port
+        # opens for loading); only cycle while rounds remain.
+        if $gun.ammo > 0 {
+            if $gun.needs_pump == true { do pump($worker, $gun) }
+            if $gun.needs_cycle == true {
+                if $gun.primary_lever == true {
+                    do lever-cycle($worker, $gun, $trigger)
+                } else {
+                    do cycle($worker, $gun)
+                }
+            }
+        }
+    }
+}
+
+# Follow the active physical reload with the worker hand, step by step, using
+# the same targets the game's hint rings show (VRInteractiveReload.RingStep):
+# fetch from the belt pouch, carry the ammunition's ring point onto the entry
+# ring at the guide's angle and push it home, rack a full production stroke,
+# or work a break/finish action. Ends when the reload asks for nothing more.
+define follow-reload(worker, gun, gunhand) {
+    repeat until $gun.done == true max 24 {
+        if reload.step == pouch {
+            # A grip still held from a missed fetch is no new squeeze.
+            release $worker grip
+            wait 0.1s
+            move $worker to reload.target speed 90 tol 6 timeout 6
+            hold $worker grip
+            wait 0.3s
+            shot fetched pose
+        }
+        if reload.step == insert {
+            # Follow the entry ring as the gun moves (track), and come back for
+            # another pass when a move ends short of it.
+            # (A carry that seats on the way ends the step: the distance then
+            # reads none and the extra passes are skipped, not failed.)
+            move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            if dist(reload.held, reload.target) > 3 {
+                move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            }
+            if dist(reload.held, reload.target) > 3 {
+                move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            }
+            # Seat windows can be small (the Mosin clip's is about 0.6 UU): push
+            # well inside, and let go only once the reload has taken it. A
+            # release in the air drops the ammunition (and its rounds when
+            # mag-drop loss is on); the next pass pushes again instead.
+            repeat until reload.step != insert max 3 {
+                move $worker reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+                wait until reload.step != insert timeout 1s soft
+            }
+            shot inserted pose
+            if reload.step != insert {
+                release $worker grip
+                wait 0.3s
+            }
+        }
+        if reload.step == belt {
+            # A new squeeze takes the leading round after the box is seated.
+            # Drive its own sampled path, then let the production settle finish.
+            release $worker grip
+            wait 0.15s
+            move $worker to reload.target speed 60 tol 1 timeout 6 track
+            hold $worker grip
+            wait until $gun.belt_engaged == true timeout 1.5s
+            stroke $worker $gun to 0.7 speed 20 tol 0.03 timeout 6
+            shot belt-laid pose
+            release $worker grip
+            wait until $gun.belt_seated == true timeout 2s
+            shot belt-seated pose
+        }
+        if reload.step == rack {
+          if $gun.lever != 0 {
+            # Levers (Winchester, MB464): the worker holds the fore-end while
+            # the trigger hand swings the lever along its stock throw, open
+            # for the first round (stage 1) and shut after it seats (stage 2).
+            move $worker to $gun.support speed 90 tol 3 timeout 4 align
+            hold $worker grip
+            wait until $worker.supports != none timeout 1.5s soft
+            if $gun.lever == 1 {
+                stroke $gunhand $gun to 1 speed 30 timeout 5 soft
+            } else {
+                stroke $gunhand $gun to 0 speed 30 timeout 5 soft
+            }
+            shot lever pose
+            release $worker grip
+            wait 0.3s
+          } else {
+          if $gun.pump == true {
+            # Shell guns: the support hand closes the pump after the first
+            # shell, then lets go so the rest load through the tube.
+            move $worker to $gun.support speed 90 tol 3 timeout 4 align
+            hold $worker grip
+            wait until $worker.supports != none timeout 1.5s soft
+            nudge $worker (14, 0, 0) in bore over 0.25s
+            wait 0.2s
+            release $worker grip
+            wait 0.3s
+          } else {
+            move $worker to reload.target speed 60 tol 3 timeout 6
+            hold $worker grip
+            wait 0.1s
+            nudge $worker (1.15, 0, 0) in rack over 0.25s
+            shot racked pose
+            nudge $worker (-1.15, 0, 0) in rack over 0.2s
+            release $worker grip
+            wait 0.3s
+          }
+          }
+        }
+        if reload.step == open {
+            # A hand-opened path action (bolt): grip and trigger at its opening
+            # contact, then work it open along its path.
+            move $worker to reload.target speed 60 tol 3 timeout 5
+            hold $worker trigger
+            hold $worker grip
+            wait 0.15s
+            stroke $worker $gun to 1 soft
+            release $worker trigger
+            release $worker grip
+            wait 0.3s
+        }
+        if reload.step == eject {
+            # Tilt the muzzle up with the action left alone so the spent load falls out.
+            release $worker grip
+            pose $gunhand body offset (40, 15, -22) rot (-10, 0, 0) over 0.2s
+            pose $gunhand body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+            wait 0.8s
+            shot ejected pose
+            # Back down slowly: 65 degrees in 0.3 s (3.8 rad/s) is a pitch
+            # flick, which closes a swung-out cylinder before it is loaded
+            # (17-vr-training SW500: cylinder-closed-unloaded).
+            pose $gunhand body offset (40, 15, -22) rot (0, 0, 0) over 0.9s
+        }
+        if reload.step == action {
+            log reload.actions $gun.action $gun.state
+            # Open or close along the action's own path (ActionStroke).
+            move $worker to reload.target speed 60 tol 3 timeout 6
+            # The approach itself can close it: a palm moving along the 1858's
+            # loading lever the way it swings shut is a slap (#165). A squeeze
+            # on the closed lever of a loaded gun then opens it again to unload
+            # (#165: it stays grabbable), so grab only while the action is owed.
+            if reload.step == action {
+            hold $worker grip
+            wait 0.1s
+            if $gun.action < 0 {
+                # A button-opened cylinder is still swinging out; let it bind.
+                wait 0.4s
+            } else {
+            if $gun.action < 0.5 {
+              if $gun.family == revolver {
+                # Hinged cylinders (.500, Buckshot, Rhino) swing out on X/A
+                # only (VRBreakAction.ButtonOpeningClass), which start-reload
+                # already pressed: never grab them, and never press X/A here.
+                # Mid-close after a flick they read below 0.5 too, and X/A on
+                # a closing revolver reopens a fresh reload (R30).
+                release $worker grip
+                wait 0.4s
+              } else {
+                # Hinges take the trigger as well as the grip (R1; the Flare's
+                # grip would become a support grip).
+                hold $worker trigger
+                stroke $worker $gun to 1
+                shot action-open pose
+                # Hinge guns kick their spent shells out as they open; catch
+                # them in flight and on the way down (#45).
+                wait 0.12s
+                shot ejecting pose
+                wait 0.25s
+                shot ejected pose
+                release $worker grip
+                release $worker trigger
+              }
+            } else {
+                # Hinges and cylinders shut with a flick of the gun hand
+                # (VRBreakAction flick close); anything still open is pushed shut.
+                release $worker grip
+                do flick-close($gunhand, $gun)
+                # Grab where the action stands now ($gun.stroke) and push it
+                # home; a second grab covers a hand that slipped off its path.
+                repeat 2 {
+                    if $gun.action > 0.1 {
+                        move $worker to $gun.stroke speed 60 tol 2 timeout 4
+                        # (The approach may have slapped it shut: see above.)
+                        if $gun.action > 0.1 {
+                            hold $worker grip
+                            wait 0.1s
+                            stroke $worker $gun to 0 timeout 5 soft
+                            release $worker grip
+                            wait 0.2s
+                        }
+                    }
+                }
+                # Some actions close on the button only (Hemogoblin, single-shot
+                # launchers: VRBreakAction.CloseButton). Never a revolver: it
+                # closes by flick, slap or body tap, and X/A on it reopens a
+                # fresh reload (R30) that dumps its live rounds.
+                if $gun.family != revolver {
+                    if $gun.action > 0.1 {
+                        press $gunhand primary 0.1s
+                        wait 0.6s
+                    }
+                }
+                shot action-closed pose
+            }
+            }
+            }
+            # A press-kind control (the M4 bolt release) completes on the grip
+            # edge and unbinds mid-branch: let go so the next grab is a fresh edge.
+            release $worker grip
+            release $worker trigger
+            wait 0.3s
+        }
+        # Nothing to do yet (a powered opening, a stock clip still running):
+        # give it a moment rather than spending the loop.
+        if reload.step == none { wait 0.4s }
+        wait 0.15s
+    }
+}
+
+# Support-only hold (#77, #79): the support hand takes the gun's support zone
+# and the trigger hand lets go, so the gun hangs from the support grip alone.
+define support-only(support, trigger, gun) {
+    move $support to $gun.support speed 90 tol 3 timeout 4 align
+    hold $support grip
+    wait until $support.supports != none timeout 1.5s
+    release $trigger grip
+    wait 0.3s
+}
+
+# Back to the trigger grip after a support-only reload.
+define regrip-trigger(trigger, gun) {
+    move $trigger to $gun.trigger speed 90 tol 3 timeout 4
+    hold $trigger grip
+    wait 0.3s
+}
+
+# Starting states for a reload (--matrix var.start=empty,partial,full):
+#   empty   - fired dry (slide or bolt as the gun leaves it)
+#   partial - three shots fired, a round still chambered
+#   full    - untouched; the game should refuse a top-up of a full gun
+define start-empty(trigger, worker, gun) {
+    do empty($trigger, $worker, $gun)
+}
+define start-partial(trigger, worker, gun) {
+    repeat 3 {
+        press $trigger trigger 60ms
+        wait 120ms
+        if $gun.pump == true { do pump($worker, $gun) }
+    }
+    # A burst gun (the AR-15) is still in WeaponBurstFiring after the last
+    # press, and a reload tap during a burst is dropped, as stock drops its own
+    # (KFWeapon.StopFire clears the pending reload): let it settle first.
+    wait until $gun.state != WeaponBurstFiring timeout 2s soft
+}
+define start-full(trigger, worker, gun) {
+    wait 0.1s
+}
+
+# Load without racking: fetch and seat, stop when the reload wants its rack.
+define load-only(worker) {
+    repeat until reload.step == rack max 24 {
+        if reload.step == pouch {
+            move $worker to reload.target speed 90 tol 6 timeout 6
+            hold $worker grip
+            wait 0.3s
+        }
+        if reload.step == insert {
+            # Follow the entry ring as the gun moves (track), and come back for
+            # another pass when a move ends short of it.
+            # (A carry that seats on the way ends the step: the distance then
+            # reads none and the extra passes are skipped, not failed.)
+            move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            if dist(reload.held, reload.target) > 3 {
+                move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            }
+            if dist(reload.held, reload.target) > 3 {
+                move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            }
+            # Seat windows can be small (the Mosin clip's is about 0.6 UU): push
+            # well inside, and let go only once the reload has taken it. A
+            # release in the air drops the ammunition (and its rounds when
+            # mag-drop loss is on); the next pass pushes again instead.
+            repeat until reload.step != insert max 3 {
+                move $worker reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+                wait until reload.step != insert timeout 1s soft
+            }
+            shot inserted pose
+            if reload.step != insert {
+                release $worker grip
+                wait 0.3s
+            }
+        }
+        wait 0.15s
+    }
+}
+
+# One-handed chest rack (VRBodyReloadAction): press the receiver's contact
+# point to the chest surface, drive the gun forward a full stroke so the
+# chest holds the slide back, then pull away to let it run home.
+define chest-rack(hand) {
+    # VRBodyReloadAction: the receiver point enters the chest box (10 UU in
+    # front of the body pivot, +-5 UU deep, +-7 once dragging) from outside,
+    # then the gun drives forward along its bore at least 6 UU while the
+    # chest holds the slide; leaving the chest lets it return.
+    # The drag counts from the first touch, so slide in from the side at the
+    # box's back half (from the front, the point would travel backwards
+    # through the box before the drive), then drive forward.
+    pose $hand body offset (45, 0, -25) over 0.3s
+    move $hand reload.contact to chest offset (-4, -26, 0) speed 40 tol 2 timeout 5
+    move $hand reload.contact to chest offset (-4, 0, 0) speed 40 tol 2 timeout 5
+    shot chest-contact pose
+    nudge $hand (10, 0, 0) in bore over 0.4s
+    wait 0.15s
+    shot chest-racked pose
+    nudge $hand (-25, 0, 0) in body over 0.25s
+    wait 0.3s
+}
+
+# Take the magazine out: X/A first (pistols and the configured eject release
+# it); if it is still seated, the worker hand grips the magazine and pulls it
+# down out of the well, then lets it fall.
+define remove-mag(trigger, worker, gun) {
+    press $trigger primary 0.1s
+    wait 0.6s
+    if $gun.mag_out == false {
+        move $worker to $gun.mag speed 80 tol 3 timeout 4
+        hold $worker grip
+        wait 0.15s
+        nudge $worker (0, 0, -18) in body over 0.25s
+        wait 0.2s
+        release $worker grip
+        wait 0.5s
+    }
+}
+
+# Flick an open hinge or cylinder shut with the gun hand: settle slowly (below
+# the flick rate), then snap about the hinge (pitch) or cylinder axis (roll).
+define flick-close(gunhand, gun) {
+    if $gun.family == revolver {
+        pose $gunhand body offset (40, 15, -22) rot (0, 0, -25) over 0.8s
+        pose $gunhand body offset (40, 15, -22) rot (0, 0, 15) over 0.12s
+    } else {
+        pose $gunhand body offset (40, 15, -22) rot (-25, 0, 0) over 0.8s
+        pose $gunhand body offset (40, 15, -22) rot (15, 0, 0) over 0.12s
+    }
+    wait 0.3s
+    pose $gunhand body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+}
+
+# Ask for a reload with the gun hand's X/A. A press can land in a window the
+# game spends on something else (a deferred double-tap, a closing pump), so
+# press again until a reload is under way, the magazine is out, or the gun
+# reports nothing to do.
+define start-reload(trigger, gun) {
+    repeat until $gun.ready_to_load == true max 4 {
+        press $trigger primary 0.1s
+        wait 0.6s
+    }
+    # X/A swings a hinge open by itself (R25) and its spent shells leave
+    # then: catch them in flight (#45).
+    if $gun.family == break {
+        shot ejecting pose
+        wait 0.25s
+        shot ejected pose
+    }
+}
+
+# A pump gun fired dry: pull the pump to its rear stop so the port opens for
+# loading (VRManualPump.RearReached), then let go of the fore-end.
+define pump-open(worker, gun) {
+    move $worker to $gun.support speed 90 tol 3 timeout 4 align
+    hold $worker grip
+    wait until $worker.supports != none timeout 1.5s soft
+    repeat until $gun.pump_pull >= 0.97 max 12 {
+        nudge $worker (-2, 0, 0) in bore over 0.04s
+    }
+    release $worker grip
+    wait 0.3s
+}
+
+# Aim down a scope: hold the gun level in front of the face, then carry its
+# lens (R.scope, VRM14Scope's lens pose) to just ahead of the eye. Rotation
+# stays level throughout, so the gun does not roll onto its side.
+define ads(gunhand, gun) {
+    pose $gunhand body offset (25, 6, -6) rot (0, 0, 0) over 0.4s
+    # Offline R.scope is the scope or sight bone, which sits below the lens:
+    # carry it below the eye so the eye lines up with the eyepiece (#49).
+    move $gunhand $gun.scope to head offset (10, 0, -8) speed 30 tol 3 timeout 4
+}
+
+# Gravity grab: point the open hand at the target, squeeze to lock it, then
+# flick the hand back toward the body (VRGravityPull.Flicked) to pull it in.
+define gravity-pull(hand, target) {
+    # Hold the open hand out in front: near the hips or chest it sits in a
+    # body zone (pouch, holster) and the grab ignores it (VRGravityPull.HandFree).
+    pose $hand body offset (45, 0, -5) over 0.3s
+    aim $hand at $target
+    wait 0.5s
+    hold $hand grip
+    wait 0.3s
+    nudge $hand (-25, 0, 15) in body over 0.12s
+    wait 1.2s
+}
+
+# Follow the secondary (underbarrel) reload that an X/A double tap starts
+# (VRSecondaryReload): fetch from the pouch, then work each stage's stroke
+# (open, carry the round in, close) at its contact.
+define follow-secondary(worker, gun) {
+    repeat until $gun.reloading2 == false max 20 {
+        if reload.step2 == pouch {
+            # Underbarrel ammo comes out on the trigger, not the grip (R1).
+            release $worker grip
+            release $worker trigger
+            wait 0.1s
+            move $worker to reload.target2 speed 90 tol 6 timeout 6
+            hold $worker trigger
+            wait 0.3s
+            shot fetched2 pose
+        }
+        if reload.step2 == action {
+            move $worker to reload.target2 speed 60 tol 3 timeout 6
+            hold $worker grip
+            wait 0.1s
+            stroke $worker $gun to 1 timeout 5 soft
+            shot stage2 pose
+            release $worker grip
+            wait 0.3s
+        }
+        if reload.step2 == none { wait 0.4s }
+        wait 0.15s
+    }
+}
+
+# Punch a target with a bare fist (VRPhysicalFist): close in and face it,
+# draw the closed fist back beside the chest, let it settle, then drive it
+# into the target's body at about 500 UU/s (a punch starts at 180 UU/s and
+# hits within the fist's 8 UU radius).
+define punch(hand, target) {
+    goto $target dist 80 face timeout 6
+    hold $hand grip
+    pose $hand body offset (12, 10, -8) over 0.3s
+    wait 0.2s
+    move $hand to $target offset (0, 0, 20) speed 500 tol 12 timeout 0.8
+    wait 0.25s
+    pose $hand body offset (12, 10, -8) over 0.3s
+    wait 0.3s
+}
+
+# Slash a target with a held blade (VRPhysicalMelee; the fix lane's katana
+# recipe, katana-slash-recipe.kfs). Stand the blade upright (rot -35 in body
+# for the stock grips), bring the centre of its melee head ($hand.blade, from
+# the weapon profile's MeleeHeadStart/End, so any blade length fits) to the
+# target's left, then sweep it sideways through the target at about 800 UU/s.
+# A hand driven point-first at a Zed buries the edge and never registers.
+define slash(hand, target) {
+    goto $target dist 95 face timeout 6
+    hold $hand grip
+    pose $hand $target offset (-15, -50, -60) in body rot (-35, 0, 0) over 0.35s
+    move $hand $hand.blade to $target offset (-15, -50, 0) speed 150 tol 4 timeout 2
+    wait 0.15s
+    move $hand $hand.blade to $target offset (-15, 50, 0) speed 800 tol 12 timeout 0.4
+    wait 0.4s
+}

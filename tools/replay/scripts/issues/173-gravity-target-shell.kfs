@@ -1,0 +1,35 @@
+# Issue #173: gravity-targeting a grounded gun showed a purple-and-white
+# default-material shell instead of the blue hologram. Drops the gun, aims an
+# open left hand at it, and captures the highlighted shell from the eye.
+#   --weapons 9mm,KFGameContent.KFWeap_AssaultRifle_AK12
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+set bFreeWeaponCycling=True LocomotionMode=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+# The engine's default-material fallback is the purple checker itself.
+forbid log /being used on a non-decal|Default material will be used/
+
+draw right $weapon
+do ready
+hold right grip
+wait 0.3s
+release right grip
+wait 2s
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+walk back 0.4s
+look at nearest(VRWorldDropGun) over 0.3s
+wait 0.3s
+shot plain
+pose left body offset (45, 0, -5) over 0.3s
+aim left at nearest(VRWorldDropGun)
+wait 1s
+log L.gravity nearest(VRWorldDropGun).dist
+expect L.gravity == VRWorldDropGun
+shot targeted pose
+# Locked: the brighter shell and the tether to the palm.
+hold left grip
+wait 0.2s
+shot locked pose
+end

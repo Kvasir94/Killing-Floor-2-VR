@@ -1,0 +1,55 @@
+# Issue #216 (HRG Ballistic Bouncer: the reload animation plays again after the
+# canister is seated), on a dedicated server with two clients. The actor fires
+# the Bouncer dry and reloads it by hand (server-owned canister, Manual
+# reloads); its own eye captures the seated canister settling, and the server
+# must agree on the counts. The observer stands in front and captures the
+# actor's reload as a teammate sees it.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/216-bouncer-remote.kfs --candidate <release> --clients 2 --matrix var.role=actor,observer
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+default role=actor
+preset manual
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+define role-actor {
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    wait until nearest(KFPawn_Human).dist < 520 timeout 120s soft
+    draw right KFGameContent.KFWeap_HRG_BallisticBouncer timeout 15
+    do ready
+    goto nearest(KFPawn_Human) dist 200 face timeout 10
+    wait 8s
+    do empty(right, left, R)
+    expect R.ammo == 0
+    trace R.anim R.ammo R.srv_ammo R.reloading reload.step every 0.1s for 40s
+    press right primary 0.1s
+    wait 0.8s
+    do follow-reload(left, R, right)
+    shot seated-00 pose
+    wait 0.4s
+    shot seated-04 pose
+    wait 0.4s
+    shot seated-08 pose
+    wait 0.8s
+    shot seated-16 pose
+    log R.ammo R.srv_ammo R.anim
+    expect R.ammo > 0
+    do agree(R)
+    wait until count(Alive_KFPawn_Human) < 2 timeout 200s soft
+}
+
+define role-observer {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    goto nearest(KFPawn_Human) dist 450 face timeout 20
+    wait until nearest(KFPawn_Human).dist < 260 timeout 120s soft
+    goto nearest(KFPawn_Human) ahead 250 dist 120 face timeout 20
+    repeat 70 {
+        look at nearest(KFPawn_Human) over 0.2s
+        shot remote pose
+        wait 0.6s
+    }
+}
+
+do role-$role
+end

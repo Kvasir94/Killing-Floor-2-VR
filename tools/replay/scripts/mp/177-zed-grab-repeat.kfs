@@ -1,0 +1,33 @@
+# Issue #177: on the dedicated server, grabbing a living Zed "most times"
+# dropped it into its knockdown instead of holding it. Grabs the same Clot
+# three times; each grab must still be in the hand a second later.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/177-zed-grab-repeat.kfs --candidate <release> --clients 1
+setup map=KF-Outpost timeout=200 autoshot=off stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define grab-hold {
+  goto nearest(KFPawn_Monster) dist 150 face timeout 10
+  look at nearest(KFPawn_Monster) over 0.3s
+  move right to zed(head) speed 90 tol 3 timeout 5 track
+  hold right grip
+  wait 1.2s
+  log R.carry nearest(KFPawn_Monster).physics nearest(KFPawn_Monster).health nearest(KFPawn_Monster).dist
+  expect R.carry == zed
+  release right grip
+  wait 0.3s
+  do ready
+  # Let it stand back up before the next grab.
+  wait until nearest(KFPawn_Monster).physics != PHYS_RigidBody timeout 8s
+  wait 1.5s
+}
+
+draw left KFGameContent.KFWeap_Pistol_9mm
+do ready
+spawn clot dist 140
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+wait 1.5s
+do grab-hold
+do grab-hold
+do grab-hold
+end

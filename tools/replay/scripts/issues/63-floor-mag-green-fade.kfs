@@ -1,0 +1,30 @@
+# Issue #63 (world-ammo half): a dropped magazine on the floor does the
+# stock green glow, fading in and out, while it lies in view (Kvasir94,
+# 2026-10-26: "floor magazines should always do the green fade in and out
+# stock game glow"). The fade runs about 1.6 s a cycle, so the frames below
+# are spaced across two cycles and must show it both bright and dim. The
+# blue pickup ring appears only once a free hand is in reach.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/63-floor-mag-green-fade.kfs --candidate <release> --weapons 9mm
+setup map=KF-Outpost timeout=150 autoshot=on res=1920x1080
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowFullMagazineEject=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do start-partial(right, left, R)
+do remove-mag(right, left, R)
+wait 1s
+expect count(VRWorldDropMagazine) > 0 within 2s
+# Step back so the magazine is in view and outside hand reach (no ring).
+walk back 1.2s
+look at nearest(VRWorldDropMagazine) over 0.4s
+pose left body offset (20, -25, -30) rot (0, 0, 0) over 0.3s
+wait 0.8s
+log count(VRWorldDropMagazine) nearest(VRWorldDropMagazine).dist
+repeat 8 {
+    shot fade pose
+    wait 0.37s
+}
+end

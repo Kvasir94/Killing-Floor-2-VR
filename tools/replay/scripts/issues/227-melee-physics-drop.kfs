@@ -1,0 +1,29 @@
+# Issue #227 experiment control (docs/re/MELEE_PHYSICS_PATH.md): does a loose
+# rigid body meet a living Zed's physics bodies at all? MeleePhysicsDrop drops
+# the Katana's pickup mesh on the floor, on a fixed body, then over each living
+# Zed twice (as found; then with every remedy applied, the Clot's bodies
+# released and fixed again and the Gorefast's left released), and last on
+# their corpses. Result: only released bodies and corpses report contacts.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-physics-drop.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana
+setup map=KF-Outpost timeout=120 autoshot=off stall=0 res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+console god
+draw right $weapon
+do ready
+spawn scrake dist 300
+spawn clot dist 260 yaw 25
+spawn gorefast dist 280 yaw -25
+wait until count(KFPawn_Monster) >= 2 timeout 8s soft
+wait 2.5s
+mark drop
+console summon KF2VRReplay.MeleePhysicsDrop
+wait 1.2s
+shot drop-1
+wait 2.2s
+shot drop-2
+wait 10s
+expect log /KF2VR_PHYSPROBE kind=contact other=StaticMeshActor|kind=contact other=\w*(Brush|Level|Static)/ since drop
+expect log /KF2VR_PHYSPROBE kind=contact other=KFPawn_Zed/ since drop
+end

@@ -1,0 +1,25 @@
+# Issue #60 (logic slice): the 9mm slide racks after a partial reload
+# (the owed rack resolves the empty-reload stroke); the Freeze Thrower,
+# Healthrower and an empty Winchester reload to completion without stalling.
+define partial-mag-rack(gunhand, worker, gun) {
+    do start-partial($gunhand, $worker, $gun)
+    do remove-mag($gunhand, $worker, $gun)
+    do follow-reload($worker, $gun, $gunhand)
+    log $gun.ammo $gun.capacity $gun.needs_rack $gun.slide_lock
+    expect $gun.done == true within 3s
+    expect $gun.needs_rack == false
+    snap $gun.ammo as loaded
+    press $gunhand trigger 60ms
+    wait 0.3s
+    expect $gun.ammo != @loaded
+}
+define empty-reload(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    if $gun.pump == true { do pump-open($worker, $gun) }
+    do start-reload($gunhand, $gun)
+    mark reload
+    do follow-reload($worker, $gun, $gunhand)
+    log $gun.ammo $gun.reserve $gun.state $gun.action
+    expect $gun.done == true within 3s
+    expect $gun.ammo > 0
+}

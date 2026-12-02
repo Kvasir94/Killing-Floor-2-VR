@@ -1,0 +1,23 @@
+# Underbarrel reload (VRSecondaryReload, HM Tech 501): fire the launcher dry,
+# start its reload with an A double tap, and follow it to a loaded grenade (#40).
+setup map=KF-Outpost timeout=120 autoshot=on
+include lib/common.kfs
+draw right KFGameContent.KFWeap_AssaultRifle_MedicRifleGrenadeLauncher
+do ready
+log R.ammo2 R.reserve2
+repeat until R.ammo2 == 0 max 4 {
+    hold right primary
+    press right trigger 60ms
+    release right primary
+    wait 0.8s
+}
+log R.ammo2 R.reserve2
+press right primary 0.08s
+wait 0.1s
+press right primary 0.08s
+wait 0.8s
+log R.reloading2 R.stage2 reload.step2
+do follow-secondary(left, R)
+log R.ammo2 R.reserve2 R.reloading2
+expect R.ammo2 > 0 within 3s
+end

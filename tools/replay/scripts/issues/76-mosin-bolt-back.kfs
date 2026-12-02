@@ -1,0 +1,45 @@
+# Issue #76: an empty Mosin with its bolt pulled back by hand takes a
+# stripper clip from the pouch and seats it without A (KF2VR-Multiplayer-
+# 20261028-225143 A6: "pressing A opens farther and permits insertion").
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/76-mosin-bolt-back.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Rifle_MosinNagant
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+mark manual
+forbid log /KF2VR_RELOAD_PRESS/
+# Pull the bolt back by hand, as after a shot, and let go of it.
+# Grip and trigger at the handle, as the reload's own open step does.
+move left to R.stroke speed 60 tol 3 timeout 5
+hold left trigger
+hold left grip
+wait 0.15s
+stroke left R to 1 soft
+release left trigger
+release left grip
+wait 0.3s
+log R.action R.needs_cycle reload.step
+shot bolt-back pose
+# The open bolt admits the pouch grab, which starts the reload on the bolt's
+# own stroke: no A, no further opening.
+move left to pouch speed 90 tol 6 timeout 6
+hold left grip
+wait 0.3s
+log R.action reload.step L.held
+expect reload.step == insert within 1.5s
+shot clip-held pose
+do follow-reload(left, R, right)
+log R.ammo R.reserve R.state R.action
+expect R.done == true within 3s
+expect R.ammo == 5
+snap R.ammo as loaded
+press right trigger 60ms
+wait 0.4s
+expect R.ammo != @loaded
+end

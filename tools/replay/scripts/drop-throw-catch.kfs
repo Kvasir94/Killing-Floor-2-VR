@@ -1,0 +1,56 @@
+# World drops, a throw and a gravity catch with the right hand.
+# Probes the dropped gun's height and orientation (issues #104, #115, #42).
+setup map=KF-Outpost timeout=180 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+# AUTO-RETURN DROPPED GUNS (on by default) takes a dropped gun back 5 s after
+# it lands (WorldDropReturnSeconds): keep it in the world for the throw and
+# the gravity catch.
+set WorldDropReturnPolicy=2
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+hold right grip
+wait 0.3s
+mark drop
+release right grip
+wait 1.5s
+log count(VRWorldDropGun) nearest(VRWorldDropGun).z nearest(VRWorldDropGun).pitch nearest(VRWorldDropGun).roll R.held
+expect R.held == none
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+shot dropped pose
+
+# Pick it back up from the floor, then toss it forward and up, about 4 m.
+move right to pickup.right speed 120 tol 3 timeout 6 track
+hold right grip
+wait until R.held != none timeout 3s
+pose right body offset (10, 20, -30) over 0.3s
+nudge right (45, 0, 30) over 0.15s
+release right grip
+wait 0.4s
+shot thrown
+wait 1.5s
+log nearest(VRWorldDropGun).z nearest(VRWorldDropGun).hidden
+expect nearest(VRWorldDropGun).hidden == false
+
+# Gravity pull (VRGravityPull, #173 #175): an open hand pointed at the gun
+# locks it after a short dwell; the squeeze holds the lock and a flick back
+# pulls it in, and the closed hand catches it. Step in if the toss landed
+# beyond the grab's 508 UU reach.
+goto nearest(VRWorldDropGun) dist 350 face path timeout 10
+look at nearest(VRWorldDropGun) over 0.3s
+pose right body offset (45, 10, -5) over 0.3s
+aim right at nearest(VRWorldDropGun)
+wait 0.6s
+log R.gravity nearest(VRWorldDropGun).dist
+expect R.gravity == VRWorldDropGun
+hold right grip
+wait 0.3s
+nudge right (-25, 0, 15) in body over 0.12s
+wait until R.held != none timeout 4s
+shot caught pose
+expect R.held != none
+release right grip
+end

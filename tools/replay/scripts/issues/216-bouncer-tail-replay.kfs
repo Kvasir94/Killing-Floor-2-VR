@@ -1,0 +1,28 @@
+# Issue #216 (HRG Ballistic Bouncer: the reload animation plays again after the
+# canister is seated). Manual reloads, Standard ammo. Fire dry, reload by hand,
+# and trace the stock clip the gun plays from the seat on.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/216-bouncer-tail-replay.kfs \
+#     --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=200 autoshot=on res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_HRG_BallisticBouncer
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+trace R.anim R.ammo R.state R.reloading reload.step reload.actions every 0.1s for 40s
+press right primary 0.1s
+wait 0.8s
+do follow-reload(left, R, right)
+log R.ammo R.state R.anim
+wait 0.5s
+shot after-seat-05 pose
+wait 0.5s
+shot after-seat-10 pose
+wait 1.0s
+shot after-seat-20 pose
+log R.ammo R.state R.anim
+expect R.ammo > 0
+end

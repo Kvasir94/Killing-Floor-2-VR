@@ -1,0 +1,42 @@
+# Issue #114: an empty SCAR-H with its magazine out in the right hand must not
+# block the left Deagle's chest rack straight after its hip insertion.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/114-scar-deagle-chest-rack.kfs --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# The reported state: the SCAR fired dry and X/A pressed while the left hand
+# is still free, so its magazine drops out and the two-hand reload parks
+# waiting for ammunition. Only then does the left hand take the Deagle.
+draw right KFGameContent.KFWeap_AssaultRifle_SCAR
+do ready
+do empty(right, left, R)
+press right primary 0.1s
+wait until R.mag_out == true timeout 3s
+log R.mag_out R.ammo R.reloading reload.step
+expect R.mag_out == true
+expect R.ammo == 0
+draw left KFGameContent.KFWeap_Pistol_Deagle
+do ready
+log R.held L.held R.mag_out R.ammo
+expect R.mag_out == true
+do empty(left, right, L)
+press left primary 0.1s
+wait until L.mag_out == true timeout 3s
+move left L.mag to hip.left speed 60 tol 1.5 timeout 6
+wait 0.5s
+log L.mag_out L.needs_rack L.ammo reload.step R.mag_out
+expect L.mag_out == false within 3s
+shot deagle-inserted pose
+do chest-rack(left)
+log L.needs_rack L.ammo L.state R.mag_out R.ammo
+expect L.needs_rack == false within 1s
+# The parked SCAR reload finishes on its own as a busy-hand reload once the
+# left hand holds the Deagle (R5), so it is full again by now.
+snap L.ammo as loaded
+press left trigger 60ms
+wait 0.4s
+expect L.ammo != @loaded
+shot deagle-fired pose
+end

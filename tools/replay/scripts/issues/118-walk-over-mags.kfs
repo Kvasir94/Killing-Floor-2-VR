@@ -1,0 +1,32 @@
+# Issue #118: walking over a dropped magazine must not grant ammunition.
+# A partial magazine is released to the floor (LOSE DROPPED AMMO and
+# RECOVER DROPPED-MAG AMMO on), then the player walks over it twice. The gun
+# and reserve must stay exactly as they were; only a hand pickup may recover.
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+set LocomotionMode=0 bAllowFullMagazineEject=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do start-partial(right, left, R)
+do remove-mag(right, left, R)
+wait 1s
+expect R.mag_out == true
+log R.ammo R.reserve count(VRWorldDropMagazine) nearest(VRWorldDropMagazine).dist
+shot mag-on-floor pose
+snap R.reserve as reserve
+snap R.ammo as ammo
+mark walk
+goto nearest(VRWorldDropMagazine) tol 10 timeout 8
+wait 1s
+walk back 1s speed 0.5
+goto nearest(VRWorldDropMagazine) tol 10 timeout 8
+wait 1s
+log R.ammo R.reserve count(VRWorldDropMagazine)
+expect R.reserve == @reserve
+expect R.ammo == @ammo
+expect R.mag_out == true
+shot after-walk pose
+end

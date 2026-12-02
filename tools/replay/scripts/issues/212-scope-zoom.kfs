@@ -1,0 +1,35 @@
+# #212 stock zoom (Kvasir94, 2026-11-07: "scopes should use their in game scope's
+# zoom level"): lens shot at eye distances 8, 15 and 30 UU, each followed by the
+# same view with the gun lowered, both against a static grid board. tools/replay/measure_scope_zoom.py matches the
+# lens image against the plain view and prints the apparent magnification.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/212-scope-zoom.kfs --candidate <release> --weapons KFGameContent.KFWeap_Rifle_M14EBR,KFGameContent.KFWeap_AssaultRifle_FNFal,KFGameContent.KFWeap_Rifle_M99,KFGameContent.KFWeap_Rifle_RailGun,KFGameContent.KFWeap_Bow_Crossbow
+setup map=KF-Outpost timeout=200 autoshot=off res=2560x1440 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define zoom-at(dist) {
+    # Clear the practice Zeds so lens and plain shots see the same static scene.
+    console KillZeds
+    pose right body offset (25, 4, -8) rot (21, 0, 0) over 0.3s
+    move right R.scope to head offset ($dist, 0, 0) speed 30 tol 0.5 timeout 4
+    wait until R.optic == 1 timeout 2s soft
+    wait 0.4s
+    log R.optic R.optic_eye
+    shot lens-$dist pose
+    wait 0.3s
+    pose right body offset (25, 20, -45) rot (21, 0, 0) over 0.2s
+    wait 0.4s
+    shot plain-$dist pose
+    wait 0.3s
+}
+
+draw right $weapon
+do ready
+look yaw=0 pitch=0 over 0.3s
+wait 1.5s
+# A static grid board straight ahead gives both shots the same sharp texture.
+target dist 300 size 600
+do zoom-at(8)
+do zoom-at(15)
+do zoom-at(30)
+end

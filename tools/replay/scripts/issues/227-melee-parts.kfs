@@ -1,0 +1,49 @@
+# Issue #227, ruling A (Kvasir94 2026-11-09): the part that strikes picks the
+# damage type. The same Zed-aimed forehand four times with the wrist rolled
+# 0, 90, 180 and 270 degrees, so the edge, a flat, the back and the other
+# flat lead in turn. Each KF2VR_MELEE line reports part= (0 edge, 1 bludgeon,
+# 2 pierce); the Katana's spine and flats should bludgeon and the Fire Axe's
+# back pick pierce. Frames are taken mid-swing for review.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-parts.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana,KFGameContent.KFWeap_Edged_FireAxe
+setup map=KF-Outpost timeout=300 autoshot=off stall=0 res=1280x720
+preset advanced
+set bMeleeDebugDraw=True
+default dist=110
+# How far behind the Zed's spine the hand strikes from: 65 for long weapons;
+# knives need the hand much closer (--var back=30 --var end=25 --var dist=80).
+default back=65
+default end=55
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+
+define rolled(hand, roll) {
+    do face-clot($dist)
+    do stance($hand)
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-$back, 55, 10) in body rot (-70, 70, $roll) over 0.45s
+    wait 0.2s
+    # A long blade rolled across the Zed can cut it down on the way to the
+    # wind-up (the Katana at 90 degrees): that hit is logged with its part,
+    # and there is no Clot left to swing at.
+    if count(Alive_KFPawn_ZedClot_Alpha) > 0 {
+        pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-$end, -40, -5) in body rot (-70, -60, $roll) over 0.18s &
+        wait 0.06s
+        shot roll-$roll pose
+        wait 0.45s
+    } else {
+        log count(KFPawn_ZedClot_Alpha)
+        shot roll-$roll-windup-kill pose
+    }
+}
+
+console god
+draw right $weapon
+do ready
+mark case_parts
+do rolled(right, 0)
+do rolled(right, 90)
+do rolled(right, 180)
+do rolled(right, 270)
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* part=[12]/ since case_parts
+do ready
+end

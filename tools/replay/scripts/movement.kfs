@@ -1,0 +1,24 @@
+# Smooth locomotion, stick turn and head look while holding a gun.
+setup map=KF-Outpost timeout=150 autoshot=off
+set LocomotionMode=0
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+watch frame_ms < 100
+log pawn.x pawn.y pawn.view_yaw speed
+mark walk
+walk forward 2s
+log pawn.x pawn.y pawn.travel
+expect pawn.travel > 150
+walk left 1s speed 0.6
+walk back 1s
+log pawn.travel
+turn right 0.4s
+log pawn.view_yaw
+look yaw=60 pitch=-15 over 0.8s
+shot looking pose
+look yaw=0 over 0.5s
+log pawn.x pawn.y pawn.view_yaw frame_ms
+end

@@ -1,0 +1,26 @@
+# XP sticks across a relaunch (#74, #138). Run twice on the same profile:
+#   --var phase=earn   logs every perk's XP, kills a Clot with bare fists, logs again
+#   --var phase=check  in a fresh launch, logs every perk's XP to compare
+# Compare the earn run's after line with the check run's line.
+setup map=KF-Outpost timeout=150 autoshot=off stall=0
+default phase=earn
+include lib/common.kfs
+define log-xp {
+    log perk perk_level xp xp.KFPerk_Berserker xp.KFPerk_Commando xp.KFPerk_Support xp.KFPerk_FieldMedic xp.KFPerk_Demolitionist xp.KFPerk_Firebug xp.KFPerk_Gunslinger xp.KFPerk_Sharpshooter xp.KFPerk_SWAT xp.KFPerk_Survivalist
+}
+define phase-earn {
+    do log-xp
+    spawn clot dist 250
+    wait 1s
+    repeat until nearest(KFPawn_ZedClot_Alpha).health <= 0 max 8 {
+        do punch(right, nearest(KFPawn_ZedClot_Alpha))
+    }
+    wait 2s
+    do log-xp
+}
+define phase-check {
+    wait 3s
+    do log-xp
+}
+do phase-$phase
+end

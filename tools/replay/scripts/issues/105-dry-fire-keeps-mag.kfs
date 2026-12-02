@@ -1,0 +1,31 @@
+# Issue #105: Advanced + EMPTY TRIGGER RELOADS off must not drop the
+# magazine when a gun is fired dry, in either hand, even with fast pulls.
+#   scripted.py --script tools/replay/scripts/issues/105-dry-fire-keeps-mag.kfs --weapons 9mm,deagle,ar15
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+set bEmptyTriggerReloads=False
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define dry-fire(hand, gun) {
+    repeat until $gun.ammo == 0 max 200 {
+        press $hand trigger 40ms
+        wait 50ms
+    }
+    repeat 6 {
+        press $hand trigger 40ms
+        wait 50ms
+    }
+    wait 0.5s
+    expect $gun.mag_out == false
+    expect $gun.reloading == false
+    shot dry-$hand pose
+}
+
+draw right $weapon
+do ready
+do dry-fire(right, R)
+draw left $weapon
+do ready
+do dry-fire(left, L)
+end

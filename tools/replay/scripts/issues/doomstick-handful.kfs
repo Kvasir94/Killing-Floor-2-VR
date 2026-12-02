@@ -1,0 +1,37 @@
+# R58: the Doomstick loads all four shells in one handful, sampled from its
+# elite clip's stock left hand whatever the perk. Fire it dry, open it, fetch
+# one handful and seat it: all four chambers fill from that one grab.
+#   --weapons KFGameContent.KFWeap_Shotgun_ElephantGun [--var tactical=on]
+setup map=KF-Outpost timeout=120 autoshot=on res=1280x720
+default tactical=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+perk KFPerk_Support
+wait 1s
+skill 1 $tactical
+draw right $weapon
+do ready
+setammo right mag 0 reserve 30
+wait 0.3s
+do start-reload(right, R)
+repeat until reload.step == pouch max 6 { wait 0.3s }
+release left grip
+wait 0.1s
+move left to reload.target speed 90 tol 6 timeout 6
+hold left grip
+wait 0.4s
+log R.ammo R.anim reload.step
+# Look down at the open breech and stop the handful short of it, so the
+# capture shows the carried four shells and the loading hand's grip.
+look yaw=0 pitch=-30 over 0.3s
+move left reload.held to reload.target speed 60 tol 10 timeout 6 align
+wait 0.2s
+shot handful pose
+do follow-reload(left, R, right)
+wait 0.5s
+log R.ammo R.reserve R.state
+expect R.ammo == 4 within 2s
+shot loaded pose
+end

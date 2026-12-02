@@ -1,0 +1,48 @@
+# Dedicated server world releases: drop the held item, pick it up, throw it
+# while walking. Issues #13 (the server refused every knife world release)
+# and #32 (walking throws dropped straight down online).
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/drop-throw.kfs --candidate <release> --weapons KFGameContent.KFWeap_Knife_Commando,9mm
+setup map=KF-Outpost timeout=200 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+hold right grip
+wait 0.5s
+mark drop
+release right grip
+wait 1.5s
+log count(VRWorldDropGun) nearest(VRWorldDropGun).z nearest(VRWorldDropGun).class R.held
+expect R.held == none
+expect count(VRWorldDropGun) > 0 within 2s
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+shot dropped pose
+
+# The palm goes onto the dropped gun's own catch grip (pickup.right), not its
+# origin, as in drop-throw-catch.kfs: a knife lying on its edge is taken by
+# its grip or its ground circle only.
+move right to pickup.right speed 120 tol 3 timeout 6 track
+hold right grip
+wait until R.held != none timeout 3s
+expect R.held != none
+
+# Throw forward and up while walking forward: the gun must carry the body's
+# speed and land well ahead of the release point, not at the feet.
+pose right body offset (10, 20, -30) over 0.3s
+stick left 0 1
+wait 0.6s
+mark throw
+nudge right (90, 0, 55) over 0.12s
+release right grip
+wait 0.1s
+stick left 0 0
+wait 1.6s
+log pawn.travel nearest(VRWorldDropGun).dist nearest(VRWorldDropGun).z
+expect R.held == none
+expect nearest(VRWorldDropGun).dist > 150 within 1s
+shot thrown pose
+end

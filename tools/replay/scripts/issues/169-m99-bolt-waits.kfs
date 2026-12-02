@@ -1,0 +1,25 @@
+# Issue #169: M99 after X/A with a hand free (hand cycling on, R25): the bolt
+# waits for the hand. It must be the lit step (not the ammunition), and the
+# hand must open it, load and close it, after standing unloaded a while.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/169-m99-bolt-waits.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Rifle_M99
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+wait 4s
+press right primary 0.1s
+wait 1.2s
+log reload.step reload.actions R.hint R.action R.state
+expect R.hint == action within 1.5s
+shot bolt-lit pose
+do follow-reload(left, R, right)
+log R.ammo R.action R.state
+expect R.done == true within 3s
+expect R.ammo == 1
+end

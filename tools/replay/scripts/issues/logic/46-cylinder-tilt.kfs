@@ -1,0 +1,14 @@
+# Issue #46: a two-hand SW500 / HRG Buckshot cylinder opened with X/A keeps
+# its spent cases until the gun is tilted; it no longer dumps on open.
+define cylinder-tilt(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    wait 1s
+    log reload.step $gun.action $gun.reloading
+    expect reload.step == eject
+    shot opened-not-dumped pose
+    do follow-reload($worker, $gun, $gunhand)
+    snap $gun.capacity as cap
+    expect $gun.done == true within 3s
+    expect $gun.ammo == @cap within 3s
+}

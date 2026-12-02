@@ -1,0 +1,33 @@
+# Issue #235 follow-up (glove review, R-b): the right arm's short cuff and strap
+# against a held gun. The gun is drawn in the right hand and turned to show the
+# wrist from above, from the thumb side and from the little-finger side, then
+# held two-handed, so a cuff or buckle running into a stock, receiver or
+# magazine shows in the captures. Run it over several guns:
+#   python tools/replay/scripted.py --fixture visual --script tools/replay/scripts/issues/235-right-cuff-guns.kfs --candidate <release> --weapons 9mm,thompson,KFGameContent.KFWeap_AssaultRifle_AK12 --wait 900
+setup map=KF-Outpost timeout=200 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+do ready
+wait 2s
+console killzeds
+draw right $weapon
+do ready
+wait 1.5s
+shot ready pose
+pose right body offset (34, 4, -8) rot (0, 0, 0) over 0.4s
+wait 1s
+shot level pose
+pose right body offset (34, 8, -8) rot (0, 55, 0) over 0.4s
+wait 1s
+shot turned-in pose
+pose right body offset (34, -2, -8) rot (0, -55, 0) over 0.4s
+wait 1s
+shot turned-out pose
+pose right body offset (32, 4, -4) rot (-50, 0, 0) over 0.4s
+wait 1s
+shot tipped pose
+pose right body offset (32, 4, -14) rot (40, 0, 60) over 0.4s
+wait 1s
+shot rolled pose
+end

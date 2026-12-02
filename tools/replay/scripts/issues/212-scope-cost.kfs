@@ -1,0 +1,138 @@
+# #212 (scoped weapons cost ~15 FPS while aiming): the M14 EBR's physical
+# optic (VRM14Scope) with its capture off, then on, with `stat unit` on screen.
+# Each state traces frame_ms for a few seconds and takes a 1080p shot that
+# shows the stat unit overlay (Frame, Game, Draw, GPU).
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/212-scope-cost.kfs --candidate <release> --weapons ebr
+setup map=KF-Outpost timeout=300 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Rifle_M14EBR
+console stat unit
+console stat scenerendering
+do ready
+look yaw=0 pitch=0 over 0.3s
+wait 3s
+log R.optic R.optic_eye
+trace frame_ms R.optic every 0.1s for 6s
+wait 6s
+shot optic-off pose
+wait 1s
+shot optic-off-b
+wait 1s
+shot optic-off-c
+
+# Lens straight ahead of the eye, gun level: the eye sits on the lens axis.
+# The controller profile pitches the gun about 20 degrees off the wrist, so
+# pitch the wrist back to level the lens axis with the eye.
+pose right body offset (25, 4, -8) rot (21, 0, 0) over 0.4s
+move right R.scope to head offset (12, 0, 0) speed 30 tol 1 timeout 4
+wait until R.optic == 1 timeout 2s soft
+if R.optic != 1 {
+    log R.optic R.optic_eye
+    pose right body offset (25, 4, -8) rot (-21, 0, 0) over 0.4s
+    move right R.scope to head offset (12, 0, 0) speed 30 tol 1 timeout 4
+    wait until R.optic == 1 timeout 2s soft
+}
+log R.optic R.optic_eye
+wait 2s
+trace frame_ms R.optic every 0.1s for 6s
+wait 6s
+shot optic-on pose
+wait 1s
+shot optic-on-b
+wait 1s
+shot optic-on-c
+log R.optic R.optic_eye
+
+# A/B the capture settings in place (opticset reattaches the capture).
+opticset right view noshadows
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-noshadows
+wait 1s
+shot ab-noshadows-b
+wait 1s
+shot ab-noshadows-c
+wait 1s
+opticset right view lit fog off
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-lit-nofog
+wait 1s
+shot ab-lit-nofog-b
+wait 1s
+shot ab-lit-nofog-c
+wait 1s
+opticset right fog on prepass on
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-lit-prepass
+wait 1s
+shot ab-lit-prepass-b
+wait 1s
+shot ab-lit-prepass-c
+wait 1s
+opticset right prepass off size 256
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-size256
+wait 1s
+shot ab-size256-b
+wait 1s
+shot ab-size256-c
+wait 1s
+opticset right size 512 far 5000
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-size512-far5000
+wait 1s
+shot ab-size512-far5000-b
+wait 1s
+shot ab-size512-far5000-c
+wait 1s
+opticset right far 0
+wait 2s
+opticset right every 2
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-every2
+wait 1s
+shot ab-every2-b
+wait 1s
+shot ab-every2-c
+wait 1s
+opticset right every 3
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-every3
+wait 1s
+shot ab-every3-b
+wait 1s
+shot ab-every3-c
+wait 1s
+opticset right every 1
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-every1
+wait 1s
+shot ab-every1-b
+wait 1s
+shot ab-every1-c
+wait 1s
+wait 2s
+trace frame_ms R.optic every 0.1s for 3s
+shot ab-restored
+wait 1s
+shot ab-restored-b
+wait 1s
+shot ab-restored-c
+wait 1s
+
+do ready
+wait 3s
+log R.optic R.optic_eye
+trace frame_ms R.optic every 0.1s for 6s
+wait 6s
+shot optic-off-again pose
+end

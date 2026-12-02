@@ -1,0 +1,83 @@
+# Issue #227 (melee plan): melee as players swing it. Natural shoulder arcs
+# with wind-up and follow-through (lib/melee.kfs) at a Clot standing at a
+# normal fighting distance: forehand, backhand, overhead, diagonal, a
+# forehand-backhand combo, a thrust, a crowd of three, and short chops while
+# a Clot holds the player. Every case must land at least one hit; the
+# KF2VR_MELEE lines carry heavy, thrust and re-hit for review.
+# Set the distance for short weapons: --var dist=80 (knives), default 110.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-player-swings.kfs --candidate <release> --weapons <melee classes...>
+# Online, the same script runs on a dedicated server with scripted_mp.py.
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+preset advanced
+set bMeleeDebugDraw=True
+default dist=110
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_MELEE_SERVER refused/
+
+console god
+draw right $weapon
+do ready
+
+mark case_forehand
+repeat 2 {
+    do face-clot($dist)
+    do stance(right)
+    do forehand(right)
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_forehand
+
+mark case_backhand
+do face-clot($dist)
+do stance(right)
+do backhand(right)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_backhand
+
+mark case_overhead
+do face-clot($dist)
+do stance(right)
+do overhead(right)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_overhead
+
+mark case_diagonal
+do face-clot($dist)
+do stance(right)
+do diagonal(right)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_diagonal
+
+mark case_combo
+do face-clot($dist)
+do stance(right)
+do combo(right)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_combo
+
+mark case_thrust
+do face-clot($dist)
+do stance(right)
+do thrust(right)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_thrust
+
+mark case_crowd
+spawn clot dist 220
+spawn clot dist 220 yaw 14
+spawn clot dist 220 yaw -14
+wait until count(KFPawn_Monster) >= 3 timeout 8s
+wait 1.5s
+goto nearest(Alive_KFPawn_ZedClot_Alpha) dist $dist face timeout 8
+do stance(right)
+do forehand(right)
+expect log /KF2VR_MELEE kind=melee hits=[2-9]/ since case_crowd
+
+mark case_grabbed
+spawn clot dist 140
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+# Let it reach and grab the player, then chop at it.
+wait 4s
+do stance(right)
+repeat 3 { do close-chop(right) }
+log nearest(KFPawn_ZedClot_Alpha).health
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_grabbed
+do ready
+end

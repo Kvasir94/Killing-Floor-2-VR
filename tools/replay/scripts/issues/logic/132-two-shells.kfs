@@ -1,0 +1,48 @@
+# Issue #132: a break-action loader takes two shells from the pouch in one
+# hand; each is paid when it seats, nothing at the grab, and an unseated
+# shell let go costs nothing (bLoseReloadAmmo off).
+define seat-held(worker) {
+    move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align
+    move $worker reload.held to reload.seat speed 25 tol 1 timeout 4 align
+    wait 0.4s
+}
+define two-shells(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    wait 0.5s
+    snap $gun.reserve as r0
+    move $worker to reload.target speed 90 tol 6 timeout 6
+    hold $worker grip
+    wait 0.4s
+    log $gun.reserve $gun.ammo reload.step
+    expect $gun.reserve == @r0
+    do seat-held($worker)
+    log $gun.reserve $gun.ammo reload.step
+    expect $gun.ammo >= 1
+    if reload.step == insert {
+        do seat-held($worker)
+    }
+    release $worker grip
+    wait 0.4s
+    log $gun.reserve $gun.ammo reload.step
+    expect $gun.ammo == 2
+    do follow-reload($worker, $gun, $gunhand)
+    expect $gun.done == true within 3s
+
+    # Seat one, let the other go.
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    wait 0.5s
+    move $worker to reload.target speed 90 tol 6 timeout 6
+    hold $worker grip
+    wait 0.4s
+    do seat-held($worker)
+    snap $gun.reserve as r1
+    log $gun.reserve $gun.ammo reload.step
+    release $worker grip
+    wait 1s
+    log $gun.reserve $gun.ammo reload.step
+    expect $gun.ammo == 1
+    expect $gun.reserve == @r1
+    shot one-seated-one-dropped pose
+}

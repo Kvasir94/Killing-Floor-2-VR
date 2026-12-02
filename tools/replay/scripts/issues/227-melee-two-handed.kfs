@@ -1,0 +1,60 @@
+# Issue #227 (melee plan): two-handed melee as players use it. Both hands on
+# the weapon: a side swing, an overhead chop, the weapon hand choked up the
+# haft (Q10 sliding grip) then a swing, and a raised guard against a Clot's
+# real attack, which must log a stock block or parry (KF2VR_MELEE_DEFENSE).
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-two-handed.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Zweihander,KFGameContent.KFWeap_Blunt_Pulverizer
+#   ... --weapons KFGameContent.KFWeap_Edged_FireAxe --var grip=up
+setup map=KF-Outpost timeout=360 autoshot=off stall=0 res=1280x720
+preset advanced
+set bMeleeDebugDraw=True
+default dist=115
+# up: the support hand nearer the head (Fire Axe, Abomination Axe); down: others.
+default grip=down
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_MELEE_SERVER refused/
+
+console god
+draw right $weapon
+do ready
+
+mark case_side
+do face-clot($dist)
+do two-hand(right, left)
+log L.supports
+do two-hand-side-$grip(right, left)
+log nearest(KFPawn_ZedClot_Alpha).health
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_side
+
+mark case_overhead
+do face-clot($dist)
+do two-hand(right, left)
+do two-hand-overhead-$grip(right, left)
+log nearest(KFPawn_ZedClot_Alpha).health
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_overhead
+
+mark case_chokeup
+do face-clot($dist)
+do two-hand(right, left)
+shot before-slide pose
+# The support hand stays put; the weapon hand slides 12 units up the haft.
+nudge right (0, 0, 12) in bore over 0.6s
+wait 0.3s
+shot after-slide pose
+do two-hand-side-$grip(right, left)
+expect log /KF2VR_MELEE kind=melee hits=[1-9]/ since case_chokeup
+
+mark case_guard
+spawn clot dist 160
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+look at zed(Alive_KFPawn_ZedClot_Alpha, Spine2) over 0.3s
+do two-hand(right, left)
+wait until nearest(Alive_KFPawn_ZedClot_Alpha).dist < 120 timeout 10s soft
+do snap-guard(right, left)
+wait 4s
+expect log /KF2VR_MELEE kind=guard snap=1/ since case_guard
+expect log /KF2VR_MELEE_DEFENSE kind=(parry|block)/ since case_guard
+release left all
+do ready
+end

@@ -1,0 +1,26 @@
+# Issue #210: dump which arm strikes at each melee impact of every stock Zed's
+# attack clips (VRAttackSampler). Feed game.log to tools/replay/attack_sides.py.
+setup map=KF-Outpost timeout=240 autoshot=off stall=0
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+define sides(zed, cls) {
+    spawn $zed dist 600 yaw 90
+    wait 1s
+    attacksides $cls
+    console killzeds
+    wait 0.5s
+}
+do sides(cyst, KFPawn_ZedClot_Cyst)
+do sides(alpha, KFPawn_ZedClot_Alpha)
+do sides(slasher, KFPawn_ZedClot_Slasher)
+do sides(crawler, KFPawn_ZedCrawler)
+do sides(stalker, KFPawn_ZedStalker)
+do sides(gorefast, KFPawn_ZedGorefast)
+do sides(bloat, KFPawn_ZedBloat)
+do sides(siren, KFPawn_ZedSiren)
+do sides(husk, KFPawn_ZedHusk)
+do sides(scrake, KFPawn_ZedScrake)
+do sides(fleshpound, KFPawn_ZedFleshpound)
+end

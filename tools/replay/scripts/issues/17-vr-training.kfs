@@ -1,0 +1,135 @@
+# Issue #17: VR Training, the first-launch walkthrough (Solo). Runs the
+# height capture, answers the four in-world style questions, draws a gun,
+# then all six weapon drills: each lent gun is fired dry (Zed Time), reloaded
+# by hand and its targets dropped with the tester `kill` verb. Then tries the
+# gravity grab on a dropped magazine and a chest grenade into the group, and
+# ends. Captures each step from the eye.
+setup map=KF-Outpost timeout=900 stall=60 autoshot=off res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# One drill: wait for the loaner, empty it into Zed Time, reload by hand,
+# drop the targets. `work` is the macro run between shots (pump, cycle or
+# settle, which does nothing).
+define settle(worker, gun) {
+    wait 0.1s
+}
+# X/A first where it starts the reload (drops the magazine, swings the
+# cylinder out); pumps, breaks and bolts start by hand.
+define press-a(hand) {
+    press $hand primary 0.1s
+    wait 0.4s
+}
+define no-press(hand) {
+    wait 0.1s
+}
+define drill(name, gun, shots, work, open) {
+    wait 3s
+    log R.held R.ammo count(VRTrainingClot)
+    shot drill-$name pose
+    repeat $shots {
+        press right trigger 60ms
+        wait 0.5s
+        do $work(left, R)
+    }
+    wait 1s
+    shot drill-$name-empty pose
+    do $open(right)
+    do follow-reload(left, R, right)
+    log R.ammo R.capacity
+    shot drill-$name-reloaded pose
+    console KF2VRTraining kill
+    wait 2.5s
+    # A reload the harness could not finish leaves this drill open; skip it
+    # (logged as a failed expect below) so the rest of the course still runs.
+    if R.held == $gun {
+        log R.held R.ammo
+        console KF2VRTraining skip
+        wait 2.5s
+    }
+}
+
+do ready
+look yaw=0 pitch=0
+mark start
+console KF2VRTraining start
+wait 1s
+expect log /KF2VR_TRAINING step=0/ since start
+shot training-height
+# Replays cannot finish the native height capture; the step moves on after
+# its second timed-out attempt (about 11 s).
+wait 13s
+expect log /KF2VR_TRAINING done step=0/ since start
+
+# Style: four questions, answered by tile index (touching is the headset path).
+wait 1.5s
+shot style-move
+console KF2VRTraining style0
+wait 1.2s
+shot style-grip
+console KF2VRTraining style0
+wait 1.2s
+shot style-reload
+console KF2VRTraining style2
+wait 1.2s
+shot style-aim
+console KF2VRTraining style0
+wait 2s
+expect log /KF2VR_TRAINING done step=1/ since start
+expect log /KF2VR_TRAINING style question=2 choice=2/ since start
+
+draw right KFGameContent.KFWeap_Pistol_9mm
+wait 2s
+expect log /KF2VR_TRAINING done step=2/ since start
+
+do drill(9mm, KFWeap_Pistol_9mm, 3, settle, press-a)
+expect log /KF2VR_TRAINING zedtime step=3/ since start
+expect log /KF2VR_TRAINING step=3 drill=1/ since start
+do drill(sw500, KFWeap_Revolver_SW500, 3, settle, press-a)
+expect log /KF2VR_TRAINING step=3 drill=2/ since start
+do drill(mb500, KFWeap_Shotgun_MB500, 1, settle, no-press)
+expect log /KF2VR_TRAINING step=3 drill=3/ since start
+do drill(hx25, KFWeap_GrenadeLauncher_HX25, 1, settle, no-press)
+expect log /KF2VR_TRAINING step=3 drill=4/ since start
+do drill(mosin, KFWeap_Rifle_MosinNagant, 1, settle, no-press)
+expect log /KF2VR_TRAINING step=3 drill=5/ since start
+do drill(ar15, KFWeap_AssaultRifle_AR15, 4, settle, press-a)
+expect log /KF2VR_TRAINING step=6/ since start
+
+# Gravity grab: point the free left hand down at the floor ahead, squeeze
+# and flick back. Soft: depends on where the dropped magazines landed.
+mark pull
+look yaw=0 pitch=-45 over 0.3s
+pose left body offset (40, -15, -40) rot (60, 0, 0) over 0.3s
+wait 1s
+log L.gravity props.mags
+shot pull-aim pose
+hold left grip
+wait 0.3s
+nudge left (-35, 0, 15) over 0.12s
+wait 1.5s
+release left grip
+look yaw=0 pitch=0 over 0.3s
+expect log /KF2VR_TRAINING done step=6/ since pull
+console KF2VRTraining skip
+wait 1.5s
+
+# Grenade: grip at the chest slot, swing out and release toward the group.
+mark grenade
+shot grenade-group pose
+move left to chest offset (8, 4, -6) speed 80 tol 4 timeout 4
+hold left grip
+wait 0.3s
+nudge left (70, 0, 25) over 0.15s
+release left grip
+wait 3s
+shot grenade-thrown pose
+expect log /KF2VR_TRAINING done step=7/ since grenade
+
+console KF2VRTraining end
+wait 2s
+expect log /KF2VR_TRAINING finish/ since start
+expect count(VRTrainingPanel) == 0
+expect count(VRTrainingClot) == 0
+end

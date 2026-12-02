@@ -1,0 +1,30 @@
+# Dedicated server: Beluga (HRG Sonic Gun) and Seal Squeal charging handles
+# are hand-pumped after every non-final shot (issue #53). Each shot must ask
+# for the pump, the support-hand pump must clear it, and the owner and the
+# authority must agree on the magazine after every cycle.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/pump-after-shot.kfs --candidate <release> --clients 2 --weapons KFGameContent.KFWeap_HRG_SonicGun,KFGameContent.KFWeap_RocketLauncher_SealSqueal
+setup map=KF-Outpost timeout=200 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /phase=expired/
+
+draw right $weapon
+do ready
+wait 1s
+do agree(R)
+log R.ammo R.capacity R.needs_pump R.pump
+repeat 2 {
+    snap R.ammo as before
+    press right trigger 60ms
+    wait 0.6s
+    expect R.ammo < @before within 1s
+    shot fired pose
+    expect R.needs_pump == true within 1s
+    do pump(left, R)
+    expect R.needs_pump == false within 1s
+    shot pumped pose
+    do agree(R)
+}
+end

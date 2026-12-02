@@ -1,0 +1,32 @@
+# Empty reloads to completion for needs-retest reload issues that only ask
+# "can it be reloaded and fired": #68 (M4, Thermite Bore, Dragon's Breath),
+# #72 (Glock 18c, Riot Shield & Glock), #73 (M32, Minigun), #75 Corrupter
+# Carbine (Parasite Implanter), #76 Mosin, #78 combat shotgun (M4),
+# #106 Tommy Gun (empty then partial), #107 MG3 and Bastion.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/logic-batch2.kfs --candidate <release> --wait 3600 \
+#     --weapons KFGameContent.KFWeap_Shotgun_M4,...
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include logic/60-reloads.kfs
+include logic/evidence.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+log R.held R.ammo R.capacity R.reserve R.family
+do empty-reload(right, left, R)
+snap R.ammo as loaded
+press right trigger 60ms
+wait 0.4s
+# A 60 ms tap only starts the Minigun's stock wind-up (WeaponWindingUp, then
+# Active with no shot): hold the trigger through it.
+if R.held == KFWeap_Minigun {
+    hold right trigger
+    wait 1.5s
+    release right trigger
+    wait 0.3s
+}
+expect R.ammo != @loaded
+if R.held == KFWeap_AssaultRifle_Thompson { do partial-reload(right, left, R) }
+end

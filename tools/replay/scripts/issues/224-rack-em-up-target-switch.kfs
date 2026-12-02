@@ -1,0 +1,38 @@
+# Issue #224 / Astra review: consecutive headshots inside FreshSeconds must
+# move the splat to the new Zed, not reuse the previous hit before a HUD tick.
+# Leave both hands aimed at the first Zed to make an old fresh hit win ties.
+# The final pair hits one unchanged head point in the same frame (stock batches).
+# Plan only: python tools/replay/scripted.py --script tools/replay/scripts/issues/224-rack-em-up-target-switch.kfs --plan --weapons KFGameContent.KFWeap_Pistol_Deagle
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+perk KFPerk_Gunslinger
+wait 1s
+skill 2 on
+draw right $weapon
+do ready
+spawn gorefast dist 260 yaw 28
+spawn bloat dist 300 yaw -28
+wait 1.5s
+look at nearest(KFPawn_ZedGorefast) over 0.4s
+aim right at nearest(KFPawn_ZedGorefast)
+aim left at nearest(KFPawn_ZedGorefast)
+wait 0.5s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.12s
+headshot KFPawn_ZedBloat damage 1
+wait 0.12s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.12s
+headshot KFPawn_ZedBloat damage 1
+headshot KFPawn_ZedBloat damage 1
+wait 0.4s
+expect log /KF2VR_RACKEMUP hit count=1 .*zed=KFPawn_ZedGorefast/
+expect log /KF2VR_RACKEMUP hit count=2 .*zed=KFPawn_ZedBloat .*same=False/
+expect log /KF2VR_RACKEMUP hit count=3 .*zed=KFPawn_ZedGorefast .*same=False/
+expect log /KF2VR_RACKEMUP hit count=4 .*zed=KFPawn_ZedBloat .*same=False/
+expect log /KF2VR_RACKEMUP hit count=5 .*zed=KFPawn_ZedBloat .*same=True/
+look at nearest(KFPawn_ZedBloat) over 0.2s
+shot x5-new-target
+end

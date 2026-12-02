@@ -1,0 +1,26 @@
+# #143: player glow colours and laser look. Run with a --user-config whose
+# KFGame.ini carries a [KF2VR.VRInteractionColours] section (for example ammo
+# hints magenta, action hints green, laser green at 300% beam); the shots show
+# the 9mm's pouch, well and slide hints and the laser in those colours.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/143-glow-colours.kfs --candidate <release> --weapons 9mm --fixture colors --user-config <dir>
+setup map=KF-Outpost timeout=120 autoshot=on res=1280x720
+default start=empty
+preset advanced
+set bReloadHints=True bWeaponLasers=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+shot laser pose
+do start-$start(right, left, R)
+shot start pose
+do start-reload(right, R)
+if R.ready_to_load == false { do remove-mag(right, left, R) }
+mark reload
+do follow-reload(left, R, right)
+wait 0.5s
+log R.ammo R.reserve R.state R.mag_out R.needs_rack
+expect R.ammo > 0 within 2s
+shot reloaded pose
+end

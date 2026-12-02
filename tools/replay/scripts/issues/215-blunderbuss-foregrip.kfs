@@ -1,0 +1,26 @@
+# Issue #215 (Blunderbuss: the support hand on the barrel does not steady the
+# aim). The support grip binds on the barrel; with the fix the bound support
+# steers the gun (two-handed aim), so raising the support hand lifts the muzzle.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/215-blunderbuss-foregrip.kfs \
+#     --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Pistol_Blunderbuss
+do ready
+log dist(R.support, R.trigger)
+move left to R.support speed 90 tol 2 timeout 4 align
+hold left grip
+wait 0.4s
+log L.supports
+expect L.supports == KFWeap_Pistol_Blunderbuss
+snap nearest(KFWeap_Pistol_Blunderbuss).pitch as level
+shot support-held pose
+nudge left (0, 0, 8) in body over 0.3s
+wait 0.3s
+log nearest(KFWeap_Pistol_Blunderbuss).pitch
+shot support-raised pose
+expect nearest(KFWeap_Pistol_Blunderbuss).pitch != @level
+end

@@ -1,0 +1,80 @@
+# Dedicated server, #30: a client hitch while both hip reloads of a paired
+# gun run must not cancel them. A 0.4 s frame (a screenshot) let the server's
+# 0.25 s pose lease expire, which cancelled both (paired_reload refused
+# reason=context), refused the owner's re-begin and left both guns empty.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/dual-hip-hitch.kfs --candidate <release> --weapons KFGameContent.KFWeap_Pistol_Dual9mm --clients 1 --fixture mp
+# --var mode=short (default): one 0.4 s hitch per reload, no refusal allowed.
+# --var mode=long: then a 2.5 s stall, longer than the running reload's
+# 2 s continuation lease, may cancel; the next X/A must reload both again.
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+default mode=short
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+define checks-short {
+    forbid log /phase=expired|paired_reload phase=refused/
+}
+define checks-long {
+    forbid log /phase=expired/
+}
+do checks-$mode
+
+define hip-both-hitch(ms) {
+    press both primary 0.15s
+    wait until L.mag_out == true timeout 3s
+    wait until R.mag_out == true timeout 3s
+    move left L.mag to hip.left speed 60 tol 1.5 timeout 6 &
+    move right R.mag to hip.right speed 60 tol 1.5 timeout 6
+    sync
+    hitch $ms
+    log L.ammo R.ammo L.mag_out R.mag_out
+}
+define finish-both {
+    expect L.ammo > 0 within 3s
+    expect R.ammo > 0 within 3s
+    if L.needs_rack == true { do chest-rack(left) }
+    if R.needs_rack == true { do chest-rack(right) }
+    expect L.needs_rack == false within 1s
+    expect R.needs_rack == false within 1s
+    do ready
+    do agree(L)
+    do agree(R)
+}
+define round(ms) {
+    do empty(left, right, L)
+    do empty(right, left, R)
+    do agree(L)
+    do agree(R)
+    do hip-both-hitch($ms)
+    do finish-both
+}
+define tail-short { wait 0.1s }
+define tail-long {
+    do empty(left, right, L)
+    do empty(right, left, R)
+    do hip-both-hitch(2500ms)
+    wait 2s
+    log L.ammo R.ammo L.mag_out R.mag_out
+    # Whatever the stall cancelled, the owner's next X/A reloads both.
+    if L.ammo == 0 {
+        press both primary 0.15s
+        wait 0.5s
+        move left L.mag to hip.left speed 60 tol 1.5 timeout 6 &
+        move right R.mag to hip.right speed 60 tol 1.5 timeout 6
+        sync
+    }
+    do finish-both
+}
+
+draw left $weapon timeout 15
+do ready
+wait 1s
+do agree(L)
+do agree(R)
+do round(400ms)
+shot first-reload pose
+do round(400ms)
+shot second-reload pose
+do tail-$mode
+end

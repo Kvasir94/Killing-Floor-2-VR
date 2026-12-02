@@ -1,0 +1,36 @@
+# Dedicated server: throw your own gun up and catch it in the air (issue #6).
+# The catch must put the gun back in the hand, not leave a bare hand.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/airborne-catch.kfs --candidate <release> --clients 2 --weapons 9mm,ar15
+setup map=KF-Outpost timeout=150 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+hold right grip
+wait 0.5s
+pose right body offset (30, 15, -30) over 0.2s
+mark toss
+# Toss straight up, let go at the top of the stroke, then close the same
+# hand on the falling gun.
+nudge right (3, 0, 30) over 0.15s
+release right grip
+# Grab near the top of the toss, once the gun has slowed.
+wait until nearest(VRWorldDropGun).speed < 150 timeout 1.5s soft
+log nearest(VRWorldDropGun).z nearest(VRWorldDropGun).speed R.held
+# Close on the gun's trigger grip (the only zone a rifle accepts), not its origin.
+move right to pickup.right speed 200 tol 4 timeout 3 track
+hold right grip
+wait until R.held != none timeout 2s
+# Caught into the hand: the gun is held again (and fires below).
+expect R.held != none within 0.5s
+# The caught prop retires on the server (CommitCatch); no world copy may linger.
+# Run with one client: a second client's own toss would be counted too.
+expect count(VRWorldDropGun) == 0 within 1s
+log R.held nearest(VRWorldDropGun).dist count(VRWorldDropGun)
+shot caught pose
+do fire-agree(right, R, 1)
+end

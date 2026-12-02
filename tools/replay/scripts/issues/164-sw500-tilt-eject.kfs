@@ -1,0 +1,50 @@
+# Issue #164: SW500 spent cases sometimes won't come out on tilt, with the
+# eject cue showing. Three ways a player tilts it with one hand (--var mode=):
+#   raised  the muzzle is already raised when X/A swings the cylinder out;
+#   snap    a fast snap up, quicker than the tracking-continuity bound;
+#   loader  the other hand already holds the speedloader from the pouch.
+# Each must dump the cylinder: its spent cases reach the world.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/164-sw500-tilt-eject.kfs \
+#     --candidate <release> --wait 3600 --var mode=snap \
+#     --weapons KFGameContent.KFWeap_Revolver_SW500,KFGameContent.KFWeap_HRG_Revolver_Buckshot
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+default mode=raised
+forbid log /Critical:|Assertion failed/
+
+define tilt-raised {
+    pose right body offset (35, 15, -10) rot (65, 0, 0) over 0.4s
+    wait 0.3s
+    press right primary 0.1s
+    wait 1.5s
+}
+define tilt-snap {
+    press right primary 0.1s
+    wait 0.8s
+    pose right body offset (35, 15, -10) rot (70, 0, 0) over 0.04s
+    wait 0.8s
+}
+define tilt-loader {
+    press right primary 0.1s
+    wait 0.8s
+    move left to pouch speed 90 tol 6 timeout 6
+    hold left grip
+    wait 0.4s
+    log reload.step L.carry R.action
+    pose right body offset (40, 15, -22) rot (-10, 0, 0) over 0.2s
+    pose right body offset (35, 15, -10) rot (65, 0, 0) over 0.35s
+    wait 0.8s
+}
+
+draw right $weapon
+do ready
+do start-empty(right, left, R)
+snap props.cases as cases
+do tilt-$mode
+log reload.step R.action R.hint props.cases
+shot tilted pose
+expect props.cases > @cases within 1.5s
+release left grip
+pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.3s
+end

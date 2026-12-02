@@ -1,0 +1,36 @@
+# Issue #65: online Zed grabbing and throwing. A Clot spawned by the server is
+# taken by a free hand (a living knockdown into the hand), carried, and thrown
+# on release; the server holds and then lets go of the same body.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/65-zed-grab-online.kfs --candidate <release> --clients 1
+setup map=KF-Outpost timeout=150 autoshot=off stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw left KFGameContent.KFWeap_Pistol_9mm
+do ready
+spawn clot dist 140
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+wait 1.5s
+look at nearest(KFPawn_Monster) over 0.4s
+log nearest(KFPawn_Monster).class nearest(KFPawn_Monster).dist nearest(KFPawn_Monster).health nearest(KFPawn_Monster).physics
+goto nearest(KFPawn_Monster) dist 150 face timeout 10
+move right to zed(head) speed 90 tol 3 timeout 5 track
+hold right grip
+wait until R.carry == zed timeout 2s
+expect R.carry == zed
+expect log /KF2VR_ZEDGRAB action=grab hand=1 pawn=KFPawn_ZedClot/
+wait 1s
+log R.carry nearest(KFPawn_Monster).physics nearest(KFPawn_Monster).health nearest(KFPawn_Monster).dist
+expect nearest(KFPawn_Monster).physics == PHYS_RigidBody
+shot zed-held pose
+snap nearest(KFPawn_Monster).dist as held_dist
+pose right body offset (20, 25, -10) over 0.3s
+nudge right (110, 0, 40) over 0.15s
+release right grip
+wait 2s
+log R.carry nearest(KFPawn_Monster).dist nearest(KFPawn_Monster).physics nearest(KFPawn_Monster).health
+expect R.carry == none
+expect log /KF2VR_ZEDGRAB action=release hand=1 throw=/
+expect nearest(KFPawn_Monster).dist > @held_dist
+shot zed-thrown pose
+end

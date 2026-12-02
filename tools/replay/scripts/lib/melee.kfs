@@ -1,0 +1,152 @@
+# Player-style melee motions for VR melee replays (#227): swings a player
+# makes, a wind-up, the strike and a follow-through, aimed at the Zed itself
+# (zed(...) anchors in the body frame) so each strike crosses it at a normal
+# fighting distance. Offsets are (forward, right, up); rot (pitch, yaw, roll)
+# in body, where rot (-70, 0, 0) lays a blade level pointing ahead and each
+# +10 pitch tilts it 10 degrees up. Every strike is photographed mid-swing,
+# near contact, and again at its end (shot ... pose) for visual review.
+#
+# The weapon hand sits about 60 UU in front of the eye at the strike, so a
+# Zed $dist (default 110) from the pawn is reached by the blade, not the fist.
+
+# A Clot $dist UU ahead, faced. Spawned further out so it walks in.
+define face-clot(dist) {
+    spawn clot dist 220
+    wait until count(KFPawn_Monster) >= 1 timeout 8s
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist $dist face timeout 8
+    look at zed(Alive_KFPawn_ZedClot_Alpha, Spine2) over 0.3s
+}
+
+# Ready stance: weapon hand low at the right hip, blade up.
+define stance(hand) {
+    hold $hand grip
+    pose $hand body offset (20, 22, -45) in body rot (-20, 0, 0) over 0.5s
+    wait 0.4s
+}
+
+# Strike from a wind-up to an end pose (both Zed-relative), photographed
+# mid-swing and at the end.
+define strike(hand, name, wx, wy, wz, wp, wyaw, ex, ey, ez, ep, eyaw, over) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset ($wx, $wy, $wz) in body rot ($wp, $wyaw, 0) over 0.45s
+    wait 0.2s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset ($ex, $ey, $ez) in body rot ($ep, $eyaw, 0) over $over &
+    wait 0.06s
+    shot $name-mid pose
+    wait 0.25s
+    shot $name-end pose
+    wait 0.2s
+}
+
+# How far in front of the Zed's spine the weapon hand works, so the blade and
+# not the fist crosses it: the wind-up ($wind, $high), the strike's end ($near)
+# and the thrust ($tfrom to $tto). The defaults suit a sword or axe; a knife's
+# blade is about 20 uu, so run knives with
+#   --var dist=70 --var near=-28 --var wind=-38 --var high=-45 --var tfrom=-70 --var tto=-30
+default near=-55
+default wind=-65
+default high=-75
+default tfrom=-120
+default tto=-70
+
+define forehand(hand) {
+    do strike($hand, forehand, $wind, 55, 10, -70, 70, $near, -40, -5, -70, -60, 0.18s)
+}
+define backhand(hand) {
+    do strike($hand, backhand, $wind, -50, 10, -70, -70, $near, 45, -5, -70, 60, 0.18s)
+}
+define overhead(hand) {
+    do strike($hand, overhead, $high, 12, 45, 25, 0, $near, 5, -25, -110, 0, 0.18s)
+}
+define diagonal(hand) {
+    do strike($hand, diagonal, $wind, 45, 40, -20, 50, $near, -30, -30, -100, -40, 0.2s)
+}
+define thrust(hand) {
+    do strike($hand, thrust, $tfrom, 0, -5, -70, 0, $tto, 0, -5, -70, 0, 0.12s)
+}
+
+# Forehand straight into a backhand with no reset, as a player chains them.
+define combo(hand) {
+    do strike($hand, combo-fore, $wind, 55, 10, -70, 70, $near, -40, -5, -70, -60, 0.18s)
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset ($near, 45, -5) in body rot (-70, 60, 0) over 0.2s &
+    wait 0.07s
+    shot combo-back-mid pose
+    wait 0.3s
+}
+
+# Short chops at a Zed holding the player: down into its head and shoulder.
+define close-chop(hand) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, head) offset (-25, 20, 35) in body rot (10, 0, 0) over 0.3s
+    wait 0.1s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, head) offset (-25, 5, -25) in body rot (-110, 0, 0) over 0.12s &
+    wait 0.05s
+    shot close-chop-mid pose
+    wait 0.3s
+}
+
+# Both hands on the weapon: the support hand to the weapon's support grip.
+define two-hand(hand, support) {
+    hold $hand grip
+    move $support to R.support timeout 3
+    hold $support grip
+    wait 0.3s
+}
+
+# Two-handed strikes. The support hand sits 26 UU along the haft from the
+# weapon hand: toward the head ("up", the axes, whose weapon hand is the
+# lower one) or toward the butt ("down", every other two-hander). The haft
+# direction follows each pose's rot: level at yaw Y is (cos Y, sin Y, 0);
+# pitched P from level it rises by sin P.
+define two-hand-side-up(hand, support) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-75, 40, 0) in body rot (-70, 70, 0) over 0.5s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-66, 64, 0) in body rot (-70, 70, 0) over 0.5s
+    wait 0.2s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-70, -25, -10) in body rot (-70, -60, 0) over 0.2s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-57, -48, -10) in body rot (-70, -60, 0) over 0.2s &
+    wait 0.07s
+    shot two-hand-side-mid pose
+    wait 0.3s
+    shot two-hand-side-end pose
+}
+define two-hand-side-down(hand, support) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-66, 64, 0) in body rot (-70, 70, 0) over 0.5s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-75, 40, 0) in body rot (-70, 70, 0) over 0.5s
+    wait 0.2s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-57, -48, -10) in body rot (-70, -60, 0) over 0.2s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-70, -25, -10) in body rot (-70, -60, 0) over 0.2s &
+    wait 0.07s
+    shot two-hand-side-mid pose
+    wait 0.3s
+    shot two-hand-side-end pose
+}
+define two-hand-overhead-up(hand, support) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-80, 8, 20) in body rot (25, 0, 0) over 0.5s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-82, 8, 46) in body rot (25, 0, 0) over 0.5s
+    wait 0.2s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-75, 5, -20) in body rot (-110, 0, 0) over 0.2s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-55, 5, -37) in body rot (-110, 0, 0) over 0.2s &
+    wait 0.07s
+    shot two-hand-overhead-mid pose
+    wait 0.3s
+    shot two-hand-overhead-end pose
+}
+define two-hand-overhead-down(hand, support) {
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-82, 8, 46) in body rot (25, 0, 0) over 0.5s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-80, 8, 20) in body rot (25, 0, 0) over 0.5s
+    wait 0.2s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-55, 5, -37) in body rot (-110, 0, 0) over 0.2s &
+    pose $support zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-75, 5, -20) in body rot (-110, 0, 0) over 0.2s &
+    wait 0.07s
+    shot two-hand-overhead-mid pose
+    wait 0.3s
+    shot two-hand-overhead-end pose
+}
+
+# A guard raised fast into place across the chest, held.
+define snap-guard(hand, support) {
+    pose $hand body offset (12, 22, -80) in body rot (0, -90, 0) over 0.4s &
+    pose $support body offset (12, -22, -80) in body rot (0, 90, 0) over 0.4s
+    wait 0.3s
+    pose $hand body offset (32, 18, -22) in body rot (0, -90, 0) over 0.12s &
+    pose $support body offset (32, -18, -22) in body rot (0, 90, 0) over 0.12s
+}

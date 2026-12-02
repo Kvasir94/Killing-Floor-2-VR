@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kf2_paths import game_root, umodel  # noqa: E402
 from generate_reload_props import (SHELL_OFFSET, bind_frames, build_ammo_object,  # noqa: E402
                                    export_static, rig_geometry, sha256)
 
@@ -59,9 +60,9 @@ def main():
         if not source.is_file():
             export_root = source.parents[2]
             subprocess.run([
-                'umodel.exe', '-export', '-notex',
+                str(umodel()), '-export', '-notex',
                 '-out=' + str(export_root),
-                '-path=D:/SteamLibrary/steamapps/common/killingfloor2/KFGame/BrewedPC',
+                '-path=' + str(game_root() / 'KFGame/BrewedPC'),
                 source.parents[1].name, source.stem,
             ], check=True)
             if not source.is_file():

@@ -8,6 +8,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+# Generators that read the install directly (world knives, tool holograms,
+# reload sound map) take the game and pinned UModel from these.
+$env:KF2VR_GAME_ROOT = [IO.Path]::GetFullPath($GameRoot)
+$env:KF2VR_UMODEL = Join-Path $repo 'build/art-dependencies/umodel.exe'
 $env:PATH = (Split-Path $CMake -Parent) + ';' + $env:PATH
 $pythonCommand = Get-Command $Python -ErrorAction Stop
 $env:PATH = (Split-Path $pythonCommand.Source -Parent) + ';' + $env:PATH
@@ -67,7 +71,7 @@ try {
     }
     # Each SDK/native builder obtains the shared lease itself; do not retain it
     # across child processes, which would deadlock against this parent.
-    Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-hand-assets.ps1','-GameRoot',$GameRoot,'-TimeoutSeconds','600')
+    Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-hand-assets.ps1','-GameRoot',$GameRoot,'-Blender',$Blender,'-TimeoutSeconds','600')
     Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-multiplayer-native.ps1','-CMake',$CMake)
     Invoke-Checked 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','tools/build-multiplayer-scripts.ps1','-GameRoot',$GameRoot,'-IncludeVRClient')
     Invoke-Checked $Python @('-m','unittest','discover','-s','tools/multiplayer','-p','test_*.py','-q')

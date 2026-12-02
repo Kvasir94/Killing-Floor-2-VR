@@ -1,0 +1,22 @@
+# Issue #170: HMTech-501, right hand holds the gun, the left hand pulls the
+# charging handle. The left hand should stay on the near side of the gun with
+# a natural pose instead of flipping across it. follow-reload takes the
+# "racked" screenshot from the eye at the rear stop.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/170-hm501-rack-pose.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_AssaultRifle_MedicRifleGrenadeLauncher
+setup map=KF-Outpost timeout=240 autoshot=off res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+expect R.ammo == 0
+look yaw=12 pitch=-28 over 0.3s
+press right primary 0.08s
+wait 0.5s
+do follow-reload(left, R, right)
+log R.ammo R.state R.needs_rack
+expect R.done == true within 3s
+end

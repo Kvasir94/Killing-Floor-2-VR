@@ -1,0 +1,30 @@
+# Issue #12 / SW500 reload never loads (Kvasir94, 11-01): open an emptied SW500
+# with X/A and log the reload state with no hand input, to see whether the
+# cylinder is marked open, ejected and ready for the speedloader.
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Revolver_SW500
+do ready
+do start-empty(right, left, R)
+log R.ammo R.reserve R.state
+press right primary 0.1s
+repeat 10 {
+    wait 0.3s
+    log reload.step reload.actions R.action R.state R.await_ammo R.hint
+}
+shot open-idle pose
+# Tilt the muzzle up as the hint asks, then log again.
+pose right body offset (40, 15, -22) rot (-10, 0, 0) over 0.3s
+pose right body offset (35, 15, -10) rot (70, 0, 0) over 0.5s
+wait 1s
+log reload.step reload.actions R.action R.await_ammo R.hint
+shot tilted pose
+pose right body offset (40, 15, -22) rot (0, 0, 0) over 0.6s
+repeat 4 {
+    wait 0.3s
+    log reload.step R.action R.await_ammo R.hint
+}
+end

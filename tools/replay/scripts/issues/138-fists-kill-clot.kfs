@@ -1,0 +1,14 @@
+# Issue #138: bare fists can kill a zed (spawned Clot, repeated punches).
+# The bare-hands weapon identity in the kill credit still needs XP/last-kill probes.
+setup map=KF-Outpost timeout=90 autoshot=off stall=0
+include ../lib/common.kfs
+spawn clot dist 250
+wait 1s
+log count(KFPawn_Monster) nearest(KFPawn_ZedClot_Alpha).health nearest(KFPawn_ZedClot_Alpha).dist
+repeat 6 {
+    do punch(right,nearest(KFPawn_ZedClot_Alpha))
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+log count(KFPawn_Monster)
+expect nearest(KFPawn_ZedClot_Alpha).health <= 0
+end

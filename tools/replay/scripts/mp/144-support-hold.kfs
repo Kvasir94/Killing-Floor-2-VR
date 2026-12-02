@@ -1,0 +1,59 @@
+# Issue #144: another player's third-person support hand should sit on the
+# gun's support grip (pump, handguard), not float beside it.
+# Dedicated, two clients: the actor holds each gun two-handed and keeps still;
+# the observer walks close, faces the actor and captures frames. The actor
+# captures its own first-person view of the same hold for comparison.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/144-support-hold.kfs --candidate <release> --clients 2 --matrix var.role=actor,observer
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+default role=actor
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+define hold-two(gun) {
+    draw right $gun timeout 15
+    do ready
+    move left to R.support speed 90 tol 3 timeout 4 align
+    hold left grip
+    wait until L.supports != none timeout 1.5s
+    expect L.supports != none
+    log L.supports
+    wait 1s
+    shot support-1p
+    wait 14s
+    release left grip
+    wait 1s
+}
+
+define role-actor {
+    # Start once the observer is in the game, so its frames see every hold.
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    wait 12s
+    do hold-two(KFGameContent.KFWeap_Shotgun_MB500)
+    do hold-two(KFGameContent.KFWeap_AssaultRifle_AR15)
+    do hold-two(KFGameContent.KFWeap_Shotgun_DoubleBarrel)
+    # Stay connected until the observer has finished: a client that leaves
+    # drops its pawn, and the observer's later frames would show the corpse.
+    wait until count(Alive_KFPawn_Human) < 2 timeout 200s soft
+}
+
+define role-observer {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    # Walk up, then step sideways, so the camera sees the actor from the side
+    # rather than its back. (goto's check measures the distance to the pawn
+    # itself, so "ahead" can never pass its tolerance, and a second close-in
+    # goto often stalls on geometry.)
+    goto nearest(KFPawn_Human) dist 250 face timeout 20
+    walk right 1.5s
+    look at nearest(KFPawn_Human) over 0.2s
+    repeat 40 {
+        look at nearest(KFPawn_Human) over 0.2s
+        shot remote pose
+        wait 1.8s
+    }
+}
+
+do role-$role
+end

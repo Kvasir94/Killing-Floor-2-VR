@@ -1,0 +1,154 @@
+# Issue #227 (the approved VR melee plan): one bench of swing shapes per
+# weapon, run against the same Clot each time, so every melee change is
+# measured on the same swings. Each case reads the KF2VR_MELEE log lines
+# VRPhysicalMelee writes (hits, heavy, thrust, rehit, sweet-spot speed and
+# arc, torso fallbacks; guard snap) after its mark.
+#   light    a short sideways cut at about 200 UU/s: lands, not heavy (Q2)
+#   heavy    a wide full-arm arc in 0.15 s: lands heavy (Q2)
+#   cleave   one cut through two Clots side by side: hits both (Q4)
+#   rehit    a forehand then an immediate backhand: both land, the second
+#            at reduced damage (Q3)
+#   thrust   the blade level at the Zed, pushed straight along it: the stock
+#            stab (Q5; pointed weapons only, others log thrust=0)
+#   guard    two-handed weapons: a guard raised fast parries (snap=1), one
+#            drifted into the same pose only blocks (snap=0) (Q11)
+#   wiggle   (last) the hand held still beside the Zed, the blade flicked
+#            +-12 degrees: no swing at all (Q2, no wrist-wiggle swings)
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-bench.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana,KFGameContent.KFWeap_Edged_FireAxe,KFGameContent.KFWeap_Blunt_Crovel,KFGameContent.KFWeap_Edged_Zweihander
+setup map=KF-Outpost timeout=300 autoshot=off stall=0 res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define fresh() {
+    spawn clot dist 180
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+}
+
+# Off to the Zed's left with the blade upright, eased in under the swing
+# start speed, as in 213-melee-swing-sweep.kfs.
+define start(hand) {
+    hold $hand grip
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -120, -60) in body rot (0, 0, 0) over 0.35s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 1.0s
+    wait 0.2s
+}
+
+console god
+draw right $weapon
+do ready
+
+mark case_light
+repeat 2 {
+    do fresh()
+    do start(right)
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.5s
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* heavy=0/ since case_light
+
+mark case_heavy
+repeat 2 {
+    do fresh()
+    hold right grip
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-70, -150, -20) in body rot (0, 0, 0) over 0.35s
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-40, -140, -40) in body rot (-35, 0, 0) over 1.0s
+    wait 0.2s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 90, -60) in body rot (-35, 0, 0) over 0.15s
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* heavy=1/ since case_heavy
+
+
+mark case_cleave
+spawn clot dist 180
+spawn clot dist 180 yaw 18
+wait 1.5s
+goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+hold right grip
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -160, -60) in body rot (0, 0, 0) over 0.35s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-20, -120, -60) in body rot (-35, 0, 0) over 1.0s
+wait 0.2s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-20, 140, -60) in body rot (-35, 0, 0) over 0.2s
+wait 0.5s
+expect log /KF2VR_MELEE kind=melee hits=[2-9]/ since case_cleave
+
+mark case_rehit
+do fresh()
+do start(right)
+log nearest(Alive_KFPawn_ZedClot_Alpha).health
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.12s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 0.12s
+wait 0.4s
+log nearest(Alive_KFPawn_ZedClot_Alpha).health
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* rehit=0\.[5-9]/ since case_rehit
+
+mark case_thrust
+repeat 2 {
+    spawn clot dist 180 yaw 60
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 110 face timeout 6
+    hold right grip
+    # The blade level, pointing at the Zed (rot -70 in the Katana and
+    # Zweihander grips, from 213-melee-swing-sweep.kfs), pulled back.
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-110, 0, -10) in body rot (0, 0, 0) over 0.35s
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-110, 0, -10) in body rot (-70, 0, 0) over 1.0s
+    wait 0.3s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+    move right right.blade to zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (10, 0, -5) in body speed 600 tol 8 timeout 0.6
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+log R.held
+
+mark case_guard
+do fresh()
+release right all
+wait 0.3s
+draw right $weapon
+hold right grip
+move left to R.support timeout 3
+hold left grip
+wait 0.3s
+log L.supports
+# Snap: from low at the hips straight up into a level chest guard in 0.12 s.
+pose right body offset (12, 22, -85) in body rot (0, -90, 0) over 0.6s &
+pose left body offset (12, -22, -85) in body rot (0, 90, 0) over 0.6s
+wait 0.3s
+pose right body offset (32, 18, -22) in body rot (0, -90, 0) over 0.12s &
+pose left body offset (32, -18, -22) in body rot (0, 90, 0) over 0.12s
+wait 0.4s
+# Drift: back down, then the same pose over 1.6 s.
+pose right body offset (12, 22, -85) in body rot (0, -90, 0) over 0.6s &
+pose left body offset (12, -22, -85) in body rot (0, 90, 0) over 0.6s
+wait 0.6s
+pose right body offset (32, 18, -22) in body rot (0, -90, 0) over 1.6s &
+pose left body offset (32, -18, -22) in body rot (0, 90, 0) over 1.6s
+wait 0.6s
+expect log /KF2VR_MELEE kind=guard snap=1/ since case_guard
+expect log /KF2VR_MELEE kind=guard snap=0/ since case_guard
+release left all
+do ready
+
+# Last, so the forbid only sees the wiggle's own swings.
+mark case_wiggle
+do fresh()
+hold right grip
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -120, -60) in body rot (0, 0, 0) over 0.35s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-25, -70, -60) in body rot (-35, 0, 0) over 1.0s
+wait 1.5s
+log nearest(Alive_KFPawn_ZedClot_Alpha).health
+mark wiggle_measure
+repeat 4 {
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-25, -70, -60) in body rot (-35, 12, 0) over 0.05s
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-25, -70, -60) in body rot (-35, -12, 0) over 0.05s
+}
+wait 0.4s
+log nearest(Alive_KFPawn_ZedClot_Alpha).health
+forbid log /KF2VR_MELEE kind=melee hits/ since wiggle_measure
+end

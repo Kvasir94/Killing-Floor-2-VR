@@ -1,0 +1,198 @@
+# Ruling R68 (11-11): a frame hitch, a snap turn or one tracking jump while a
+# hand carries a recovered magazine is not tracking loss. The hold and the
+# reload go on; a release just after the gap drops it at the hand, not as a
+# toss. A replay had a single 80 ms frame drop it mid-insert.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/recovered-mag-hold.kfs --candidate <release> --weapons 9mm --fixture live
+# --var mode=all (default) runs every case in turn except gravity-hitch (a
+# scripted gravity flick does not pull yet, as in 160-161 recovered); or one
+# of hand-hitch, gravity-hitch, turn, insert-hitch, drop-after-hitch, throw, pouch.
+setup map=KF-Outpost timeout=600 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False
+default mode=all
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+# The old fault: the gap cancelled the carry and ended the reload with it.
+forbid log /recovered-magazine-cancelled|recovered-magazine-context/
+
+# A partly spent 9mm magazine dropped to the floor.
+define drop-mag {
+    # A fresh squeeze per case: a grip still held from the last one never grabs.
+    release left grip
+    wait 0.3s
+    draw right $weapon
+    do ready
+    wait 1s
+    do start-partial(right, left, R)
+    do remove-mag(right, left, R)
+    expect R.mag_out == true within 2s
+    expect count(VRWorldDropMagazine) > 0 within 3s
+    wait 1s
+}
+define grab-hand {
+    move left to nearest(VRWorldDropMagazine) speed 120 tol 8 timeout 6 track
+    hold left grip
+    wait 0.3s
+    expect L.carry == magazine within 2s
+    # Out ahead and low first: a straight lift passes within the left belt
+    # pouch's reach, which takes the magazine back while it is still held.
+    pose left body offset (60, -10, -70) over 0.4s
+    pose left body offset (55, -20, -15) over 0.5s
+    wait 0.3s
+    log L.carry dist(wrist.left, pouch.left)
+    expect L.carry == magazine
+}
+define grab-gravity {
+    walk back 0.8s
+    look at nearest(VRWorldDropMagazine) over 0.3s
+    pose left body offset (45, -25, -5) over 0.3s
+    aim left at nearest(VRWorldDropMagazine)
+    wait 1s
+    hold left grip
+    wait 0.3s
+    nudge left (-25, 0, 15) in body over 0.12s
+    wait 1.5s
+    expect L.carry == magazine within 2s
+    look yaw=0 pitch=0 over 0.3s
+}
+# One 150 ms frame while carrying: the hand must still hold it.
+define hitch-hold(ms) {
+    log L.carry reload.step
+    hitch $ms
+    wait 0.3s
+    log L.carry reload.step frame_ms
+    expect L.carry == magazine
+}
+# Seat the recovered magazine with its own rounds (as 160-161 recovered).
+define seat-recovered {
+    # The guide admits the magazine itself near the well, not the wrist
+    # (a hitch case may already have it in the guide, or seated).
+    if reload.step == pouch {
+        move left recovered.left to R.well speed 40 tol 2 timeout 6
+        expect reload.step == insert within 2s
+    }
+    repeat until reload.step == none max 6 {
+        if reload.step == insert {
+            move left reload.held to reload.target speed 45 tol 2 timeout 6 align track
+            repeat until reload.step != insert max 3 {
+                move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+                wait until reload.step != insert timeout 1s soft
+            }
+            release left grip
+            wait 0.3s
+        }
+        if reload.step == rack {
+            move left to reload.target speed 60 tol 3 timeout 6
+            hold left grip
+            wait 0.1s
+            nudge left (1.15, 0, 0) in rack over 0.25s
+            nudge left (-1.15, 0, 0) in rack over 0.2s
+            release left grip
+            wait 0.3s
+        }
+    }
+    log R.ammo R.reserve R.mag_out R.needs_rack R.state R.reloading
+    expect R.mag_out == false
+    expect R.ammo > 0
+    wait 1s
+    expect R.reloading == false
+}
+
+define case-hand-hitch {
+    mark hand-hitch
+    do drop-mag
+    do grab-hand
+    do hitch-hold(150ms)
+    expect log /KF2VR_MAGAZINE_RECOVERY phase=motion-reset/ since hand-hitch
+    do seat-recovered
+}
+define case-gravity-hitch {
+    mark gravity-hitch
+    do drop-mag
+    do grab-gravity
+    do hitch-hold(150ms)
+    expect log /KF2VR_MAGAZINE_RECOVERY phase=motion-reset/ since gravity-hitch
+    do seat-recovered
+    walk forward 0.8s
+}
+# A snap turn each way while carrying.
+define case-turn {
+    mark turn
+    console set VRSessionUI bSnapTurn True
+    do drop-mag
+    do grab-hand
+    log pawn.view_yaw pawn.yaw
+    turn left
+    wait 0.4s
+    log pawn.view_yaw pawn.yaw L.carry
+    expect L.carry == magazine
+    turn right
+    wait 0.4s
+    log pawn.view_yaw pawn.yaw L.carry
+    expect L.carry == magazine
+    log pawn.view_yaw pawn.yaw
+    do seat-recovered
+}
+# The hitch once the insert guide holds it, before the seat.
+define case-insert-hitch {
+    mark insert-hitch
+    do drop-mag
+    do grab-hand
+    move left recovered.left to R.well speed 40 tol 2 timeout 6
+    expect reload.step == insert within 2s
+    move left reload.held to reload.target speed 45 tol 2 timeout 6 align track
+    do hitch-hold(200ms)
+    expect log /phase=recovered-carry-gap/ since insert-hitch
+    do seat-recovered
+}
+# Let go just after a hitch in the middle of a swing: no manufactured toss.
+# The release must land after the gapped frame (one frame later), else the
+# game sees the grip open before the gap and it is an ordinary throw.
+define case-drop-after-hitch {
+    mark drop-after-hitch
+    do drop-mag
+    do grab-hand
+    nudge left (80, 0, 40) in body over 0.3s &
+    wait 0.12s
+    hitch 150ms
+    wait 0.001s
+    release left grip
+    wait 0.15s
+    log props.mag_speed L.carry
+    expect log /KF2VR_MAGAZINE_RECOVERY phase=motion-reset/ since drop-after-hitch
+    wait 1.5s
+}
+# The same swing without the hitch is a real throw.
+define case-throw {
+    do drop-mag
+    do grab-hand
+    nudge left (80, 0, 40) in body over 0.3s &
+    wait 0.15s
+    release left grip
+    wait 0.15s
+    log props.mag_speed L.carry
+    wait 1.5s
+}
+# A recovered magazine still goes back into the pouch.
+define case-pouch {
+    do drop-mag
+    do grab-hand
+    snap R.reserve as reserve
+    move left to pouch.left speed 60 tol 3 timeout 6
+    wait 1s
+    log L.carry R.reserve
+    expect L.carry == none within 2s
+    expect R.reserve > @reserve within 2s
+    release left grip
+}
+define case-all {
+    do case-hand-hitch
+    do case-insert-hitch
+    do case-drop-after-hitch
+    do case-throw
+    do case-pouch
+    do case-turn
+}
+
+do case-$mode
+end

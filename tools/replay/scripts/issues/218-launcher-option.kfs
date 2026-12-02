@@ -1,0 +1,32 @@
+# Issue #218, ruling R61: with A/X + TRIGGER FIRES LAUNCHER off
+# (bLauncherTriggerOnly=True), A/X + trigger on the M16 M203 fires the rifle,
+# not the grenade; the support hand's launcher trigger still fires it.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/218-launcher-option.kfs \
+#     --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset manual
+set bLauncherTriggerOnly=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_AssaultRifle_M16M203
+do ready
+snap R.ammo as rifle
+snap R.ammo2 as grenade
+hold right primary
+press right trigger 60ms
+release right primary
+wait 0.8s
+log R.ammo R.ammo2
+expect R.ammo2 == @grenade
+expect R.ammo < @rifle
+expect R.ammo > 20
+expect R.reloading == false
+move left to R.support speed 90 tol 2 timeout 4 align
+hold left grip
+wait 0.4s
+press left trigger 60ms
+wait 1s
+log R.ammo2
+expect R.ammo2 < @grenade
+end

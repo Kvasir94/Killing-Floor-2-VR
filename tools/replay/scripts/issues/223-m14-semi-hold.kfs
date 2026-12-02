@@ -1,0 +1,28 @@
+# Issue #223 (M14 EBR fires full auto by default): stock M14 EBR is
+# WeaponSingleFiring (one shot per pull). Holding the trigger 2 s must fire
+# exactly one round; three separate pulls fire three.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/223-m14-semi-hold.kfs --candidate <release> --weapons KFGameContent.KFWeap_Rifle_M14EBR
+setup map=KF-Outpost timeout=90 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+draw right $weapon
+do ready
+wait 1s
+setammo right mag 20 reserve 100
+wait 0.5s
+expect R.ammo == 20 within 2s
+hold right trigger
+wait 2s
+release right trigger
+wait 0.5s
+log R.ammo R.state
+expect R.ammo == 19
+repeat 3 {
+    press right trigger 60ms
+    wait 400ms
+}
+wait 0.5s
+log R.ammo
+expect R.ammo == 16
+end

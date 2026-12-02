@@ -1,0 +1,27 @@
+# Issue #218 follow-up, ruling R59: a gun whose secondary launcher or shotgun
+# has its own trigger fires it from the hand gripping that trigger, whichever
+# hand that is (the FAMAS shotgun grip, R20). Each hand takes the support grip
+# of the gun the other hand holds and fires the secondary with its trigger.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/218-launcher-trigger.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_AssaultRifle_M16M203,KFGameContent.KFWeap_AssaultRifle_HRGIncendiaryRifle,KFGameContent.KFWeap_AssaultRifle_FAMAS
+setup map=KF-Outpost timeout=150 autoshot=off res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+log dist(R.support, R.trigger) R.ammo2 R.reserve2
+snap R.ammo2 as before
+move left to R.support speed 90 tol 2 timeout 4 align
+hold left grip
+wait 0.4s
+log L.supports
+shot left-support pose
+press left trigger 60ms
+wait 1.2s
+log R.ammo2
+expect R.ammo2 < @before
+release left grip
+wait 0.5s
+end

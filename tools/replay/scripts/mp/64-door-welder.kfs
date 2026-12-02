@@ -1,0 +1,37 @@
+# Issue #64 (welder half): near a closed door the welder offer appears
+# (KF2VR_WELDER state=offer), a free hand's grip on its hologram takes the
+# welder, and the trigger welds the door on the server. Runs online
+# (scripted_mp.py) and standalone.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/64-door-welder.kfs --candidate <release> --clients 1
+setup map=KF-Outpost timeout=240 autoshot=off stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw left KFGameContent.KFWeap_Pistol_9mm
+do ready
+log nearest(KFDoorActor).dist nearest(KFDoorActor).open nearest(KFDoorActor).weld
+# Walk to the nearest door, then onto its usable point (its Use trigger).
+goto door dist 150 path timeout 90
+goto door dist 60 face timeout 15
+# An open door cannot be welded: close it with Use, as a player would.
+if nearest(KFDoorActor).open == true {
+    console use
+    wait until nearest(KFDoorActor).open == false timeout 4s soft
+}
+log nearest(KFDoorActor).dist nearest(KFDoorActor).open
+look at door over 0.4s
+wait 1s
+expect log /KF2VR_WELDER .*state=offer /
+shot welder-offer pose
+snap nearest(KFDoorActor).weld as weld0
+move right to weld.hologram speed 60 tol 4 timeout 5
+hold right grip
+wait until R.held == KFWeap_Welder timeout 3s
+hold right trigger
+wait 3s
+release right trigger
+log nearest(KFDoorActor).weld R.held
+expect nearest(KFDoorActor).weld > @weld0 within 3s
+release right grip
+wait 0.5s
+end

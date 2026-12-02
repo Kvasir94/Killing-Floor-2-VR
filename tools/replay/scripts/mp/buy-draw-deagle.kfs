@@ -1,0 +1,19 @@
+# Dedicated server: a Deagle bought by the client (the trader's own RPCs, as
+# in #31) is drawn into the hand and fires. Separates the harness grant path
+# from the game for the single Deagle that never joined the owner's chain.
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+do ready
+dosh 10000
+wait until dosh > 5000 timeout 5s
+buy KFGameContent.KFWeap_Pistol_Deagle
+wait 3s
+log count(KFWeap_Pistol_Deagle) R.held L.held
+draw right KFGameContent.KFWeap_Pistol_Deagle
+expect R.held == KFWeap_Pistol_Deagle within 2s
+do fire-agree(right, R, 2)
+end

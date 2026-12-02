@@ -1,0 +1,22 @@
+# Issues #22 (Doomstick) and #36 (HRG Scorcher): after the last shot the
+# breech or barrel stays shut until the player opens it (X/A, R25), then the
+# reload completes. Gun in $gunhand, $worker reloads.
+define waits-for-open(gunhand, worker, gun) {
+    # Single presses only: a trigger held past the last shot is a dry pull,
+    # which EMPTY TRIGGER RELOADS (on by default) answers by opening.
+    repeat until $gun.ammo == 0 max 20 {
+        press $gunhand trigger 40ms
+        wait 0.6s
+    }
+    wait 1.5s
+    log $gun.ammo $gun.action $gun.state reload.step
+    expect $gun.action <= 0.1
+    shot shut-after-last pose
+    do start-reload($gunhand, $gun)
+    log $gun.action reload.step
+    do follow-reload($worker, $gun, $gunhand)
+    snap $gun.capacity as cap
+    expect $gun.done == true within 3s
+    expect $gun.ammo == @cap within 3s
+    log $gun.ammo $gun.reserve $gun.state
+}

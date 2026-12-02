@@ -1,0 +1,74 @@
+# The flamethrower's spray leaves the held muzzle along the aim, with a
+# visible stream from the first pull (issue #3: on a dedicated server the
+# spray started off-aim and stayed invisible until a later reload; the server
+# spray follows the server weapon mesh socket). Bought through the trader and
+# fired for 2 s with the head turned away from the aim.
+#   dedicated, owner + observer:
+#     python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/flamethrower.kfs --candidate <release> --clients 2 --matrix var.role=actor,observer
+#   solo control (actor only):
+#     python tools/replay/scripted.py --fixture mp --script tools/replay/scripts/mp/flamethrower.kfs --candidate <release>
+setup map=KF-Outpost timeout=300 autoshot=off stall=0 res=1280x720
+default role=actor
+# rebind=0 for the Solo control: a Solo purchase leaves the sprays on the mesh
+# (no 'Failed to set base' warning), so there is nothing to rebind or log.
+default rebind=1
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+# The stock 'Failed to set base of SprayActor_Flame' warning on a bought draw is
+# expected; the fix rebinds the sprays to the muzzle socket and says so.
+mark begin
+
+define rebind-check-1 {
+    expect log /KF2VR_FLAME phase=(sprays-rebound|spray-socketed)/ since begin
+}
+define rebind-check-0 {
+    log R.ammo
+}
+
+define role-actor {
+    do ready
+    dosh 10000
+    wait until dosh > 5000 timeout 5s
+    buy KFGameContent.KFWeap_Flame_Flamethrower
+    wait 3s
+    draw right KFGameContent.KFWeap_Flame_Flamethrower timeout 15
+    do ready
+    # Leave time for an observer to walk up and face this player.
+    wait 25s
+    shot before pose
+    snap R.ammo as before
+    look yaw=60 pitch=0 over 0.3s
+    hold right trigger
+    wait 0.25s
+    shot first-pull pose
+    wait 0.75s
+    shot spraying pose
+    wait 1s
+    shot spraying-2s pose
+    release right trigger
+    look yaw=0 pitch=0 over 0.3s
+    wait 0.5s
+    expect R.ammo < @before
+    do rebind-check-$rebind
+    shot after pose
+    # Stay connected until the observer has finished: a client that leaves
+    # drops its pawn, and the observer's later frames would show the corpse.
+    wait until count(Alive_KFPawn_Human) < 2 timeout 200s soft
+    # A departed player's dead pawn stays in count(KFPawn_Human).
+    log count(KFPawn_Human) count(Alive_KFPawn_Human)
+}
+
+define role-observer {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    goto nearest(KFPawn_Human) dist 300 face timeout 20
+    repeat 40 {
+        look at nearest(KFPawn_Human) over 0.2s
+        shot remote pose
+        wait 1s
+    }
+}
+
+do role-$role
+end

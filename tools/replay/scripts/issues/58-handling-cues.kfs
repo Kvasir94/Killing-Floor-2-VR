@@ -1,0 +1,64 @@
+# Issue #58 (224408 finding 6): no sound on gravity grab/pull, on grabbing a
+# gun into the hand, or on throws. Each production cue logs
+# KF2VR_HANDLING_CUE before it plays; this checks every action reaches one.
+# Audibility itself is a headset check.
+#   --weapons 9mm,KFGameContent.KFWeap_AssaultRifle_AK12
+setup map=KF-Outpost timeout=180 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+# AUTO-RETURN DROPPED GUNS takes a dropped gun back 5 s after it lands
+# (WorldDropReturnSeconds): keep it in the world for the gravity grab.
+set WorldDropReturnPolicy=2
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+hold right grip
+wait 0.3s
+mark drop
+release right grip
+wait 1.5s
+expect R.held == none
+expect log /KF2VR_HANDLING_CUE .*caught=False/ since drop
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+
+# Grab it off the floor into the hand.
+mark grab
+move right to pickup.right speed 120 tol 3 timeout 6 track
+hold right grip
+wait until R.held != none timeout 3s
+wait 0.3s
+expect log /KF2VR_HANDLING_CUE .*caught=True/ since grab
+
+# Throw it.
+pose right body offset (10, 20, -30) over 0.3s
+mark throw
+nudge right (45, 0, 40) over 0.15s
+release right grip
+wait 0.4s
+expect log /KF2VR_HANDLING_CUE .*caught=False/ since throw
+wait 2s
+expect nearest(VRWorldDropGun).speed < 5 within 3s
+
+# Gravity grab (VRGravityPull, as drop-throw-catch.kfs since 8c23262f): an
+# open hand aimed at the gun locks it after a short dwell, the squeeze holds
+# the lock and a flick back pulls it in. Step in if it landed beyond reach.
+goto nearest(VRWorldDropGun) dist 350 face path timeout 10
+look at nearest(VRWorldDropGun) over 0.3s
+pose right body offset (45, 10, -5) over 0.3s
+aim right at nearest(VRWorldDropGun)
+wait 0.8s
+log R.gravity nearest(VRWorldDropGun).dist
+expect R.gravity == VRWorldDropGun
+mark gravity
+hold right grip
+wait 0.3s
+nudge right (-25, 0, 15) in body over 0.12s
+wait until R.held != none timeout 5s
+wait 0.3s
+expect R.held != none
+expect log /KF2VR_HANDLING_CUE .*gravity=1/ since gravity
+expect log /KF2VR_HANDLING_CUE .*caught=True/ since gravity
+release right grip
+end

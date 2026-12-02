@@ -1,0 +1,45 @@
+# Issue #60: the 9mm slide stayed forward or could not be pulled after a
+# partial reload, and the Freeze Thrower and Healthrower finishing handles had
+# the same trouble. Partial (and for the throwers also empty) reloads, worked
+# by the other hand to the end, then a shot to prove the gun is live again.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/60-partial-reloads.kfs \
+#     --candidate <release> --wait 3600 \
+#     --weapons 9mm,KFGameContent.KFWeap_Ice_FreezeThrower,KFGameContent.KFWeap_HRG_Healthrower
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+# Stock counting: a pulled canister keeps its fuel out of the ledger's way,
+# and every reload has reserve to draw on.
+set bLoseReloadAmmo=False
+include ../lib/common.kfs
+include logic/60-reloads.kfs
+include logic/evidence.kfs
+forbid log /Critical:|Assertion failed/
+
+define partial-finish(gunhand, worker, gun) {
+    setammo $gunhand reserve 300
+    do start-partial($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    do follow-reload($worker, $gun, $gunhand)
+    log $gun.ammo $gun.capacity $gun.reserve $gun.state $gun.action $gun.finish_kind
+    expect $gun.done == true within 3s
+    snap $gun.ammo as loaded
+    press $gunhand trigger 200ms
+    wait 0.4s
+    expect $gun.ammo != @loaded
+}
+
+draw right $weapon
+do ready
+log R.held R.ammo R.capacity R.reserve R.family R.finish_kind
+if R.held == KFWeap_Pistol_9mm {
+    do partial-mag-rack(right, left, R)
+    do aim-away(right)
+    do partial-mag-rack(right, left, R)
+}
+if R.held != KFWeap_Pistol_9mm {
+    do partial-finish(right, left, R)
+    setammo right reserve 300
+    do empty-reload(right, left, R)
+    do partial-finish(right, left, R)
+}
+end

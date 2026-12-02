@@ -1,0 +1,66 @@
+# Dedicated server: what another player sees of your reloads (issue #28).
+# Two clients: the actor reloads four styles one after another (magazine,
+# shells, bolt, break action); the observer walks up, faces the actor and
+# captures a frame every two seconds, so the actor's third-person body shows
+# the carried magazine, shells and moving parts in the observer's captures.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/remote-view.kfs --candidate <release> --clients 2 --matrix var.role=actor,observer
+setup map=KF-Outpost timeout=600 autoshot=off stall=0 res=1280x720
+default role=actor
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+define reload-one(gun) {
+    draw right $gun timeout 15
+    do ready
+    # Walk up to the observer: the body turns as it walks and ends facing it.
+    goto nearest(KFPawn_Human) dist 200 face timeout 10
+    # Let the observer step round in front.
+    wait 8s
+    # Turn to face the observer so its frames see the hands from the front.
+    do start-empty(right, left, R)
+    if R.pump == true {
+        if R.ammo == 0 { do pump-open(left, R) }
+    }
+    do start-reload(right, R)
+    mark reload
+    do follow-reload(left, R, right)
+    wait 1s
+    do agree(R)
+}
+
+define role-actor {
+    # Start the reloads only once the observer stands facing this player.
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    wait until nearest(KFPawn_Human).dist < 520 timeout 120s soft
+    wait 4s
+    do reload-one(KFGameContent.KFWeap_AssaultRifle_AR15)
+    do reload-one(KFGameContent.KFWeap_Shotgun_MB500)
+    do reload-one(KFGameContent.KFWeap_Rifle_M99)
+    do reload-one(KFGameContent.KFWeap_Shotgun_DoubleBarrel)
+    # Stay connected until the observer has finished: a client that leaves
+    # drops its pawn, and the observer's later frames would show the corpse.
+    wait until count(Alive_KFPawn_Human) < 2 timeout 300s soft
+}
+
+define role-observer {
+    do ready
+    # The actor can join later than the observer: wait for its pawn.
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    # Stand off; the actor walks up to this player, so it arrives facing it.
+    goto nearest(KFPawn_Human) dist 450 face timeout 20
+    # Once the actor has walked up, step round to stand ahead of it.
+    wait until nearest(KFPawn_Human).dist < 260 timeout 120s soft
+    goto nearest(KFPawn_Human) ahead 250 dist 120 face timeout 20
+    # About one frame every 1.2 s for the first two and a half minutes, when the
+    # AR15 and MB500 reloads run (a run keeps at most 128 captures).
+    repeat 120 {
+        look at nearest(KFPawn_Human) over 0.2s
+        shot remote pose
+        wait 0.9s
+    }
+}
+
+do role-$role
+end

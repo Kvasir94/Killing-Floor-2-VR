@@ -1,0 +1,21 @@
+# Issue #221: the Dual 1858 Revolvers were refused (DRAW REFUSED) from the
+# weapon wheel. Drawing the stock dual splits it into one paired 1858 per
+# hand; log whether both hands end up holding a member and whether a second
+# draw of the pair (as the wheel does after a putdown) is accepted.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/221-dual-1858-draw.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Revolver_DualRem1858
+setup map=KF-Outpost timeout=120 autoshot=off
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_PAIR phase=failure/
+
+log L.held R.held
+draw right $weapon timeout 15
+wait until R.held != none timeout 8s
+wait until L.held != none timeout 4s soft
+log L.held R.held L.ammo R.ammo
+do ready
+expect R.held == VRWeap_Paired1858
+expect L.held == VRWeap_Paired1858
+shot pair pose
+end

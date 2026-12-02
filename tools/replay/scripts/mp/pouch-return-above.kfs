@@ -1,0 +1,39 @@
+# Dedicated server: during a physical reload the left hand fetches a
+# magazine and returns it to the pouch from above (issue #33: the authority
+# refused returns from above and left the magazine floating). The return must
+# be taken: the hand ends empty, no magazine lies loose, and the reload then
+# completes normally and agrees with the server.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/pouch-return-above.kfs --candidate <release> --weapons 9mm,ar15
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /phase=expired/
+
+draw right $weapon
+do ready
+do start-empty(right, left, R)
+do start-reload(right, R)
+wait until reload.step == pouch timeout 6s
+# Let the dropped magazine replicate before counting loose ones.
+wait 1.5s
+snap count(VRWorldDropMagazine) as mags
+move left to reload.target speed 90 tol 6 timeout 6
+hold left grip
+wait 0.4s
+expect reload.step != pouch within 2s
+shot fetched pose
+# Lift well above the pouch, then come straight down onto it and let go.
+pose left pouch offset (0, 0, 22) in world over 0.4s
+pose left pouch over 0.35s
+release left grip
+wait 1s
+shot returned pose
+expect reload.step == pouch within 2s
+expect count(VRWorldDropMagazine) <= @mags within 2s
+do follow-reload(left, R, right)
+wait 0.5s
+expect R.ammo > 0 within 2s
+do agree(R)
+end

@@ -1,0 +1,29 @@
+# Issue #109: with a free hand, a revolver's dry-fire and X/A must not play a
+# stock reload that restores nothing; the physical reload runs and adds rounds.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/109-revolver-free-hand-reload.kfs \
+#     --candidate <release> --weapons KFGameContent.KFWeap_HRG_Revolver_Buckshot,KFGameContent.KFWeap_Pistol_ChiappaRhino
+setup map=KF-Outpost timeout=150 autoshot=on
+preset advanced
+set bLoseReloadAmmo=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+log R.ammo R.reserve R.state
+# Dry-fire with the free hand idle, then ask for the reload.
+press right trigger 60ms
+wait 0.6s
+log R.ammo R.state R.reloading reload.step
+press right primary 0.1s
+wait 1s
+log R.ammo R.state R.reloading reload.step reload.actions
+expect R.reloading == true
+mark reload
+do follow-reload(left, R, right)
+wait 0.5s
+log R.ammo R.reserve R.state R.reloading
+expect R.ammo > 0 within 2s
+shot reloaded pose
+end

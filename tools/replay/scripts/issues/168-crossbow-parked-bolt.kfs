@@ -1,0 +1,32 @@
+# Issue #168: after a shot the stock clips park the crossbow's bolt 50-80 UU
+# under the gun, off the flat camera; in VR it floated beside the held model.
+# Screenshots from the eye after the shot (looking along and under the gun) and
+# again once the bolt is loaded.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/168-crossbow-parked-bolt.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_Bow_Crossbow,KFGameContent.KFWeap_HRG_Crossboom
+setup map=KF-Outpost timeout=180 autoshot=off res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+pose right body offset (45, 10, -15) rot (0, -25, 0) over 0.3s
+look yaw=15 pitch=-35 over 0.3s
+wait 0.5s
+shot loaded pose
+press right trigger 60ms
+wait 1s
+shot fired pose
+look yaw=25 pitch=-55 over 0.3s
+wait 0.4s
+shot fired-under pose
+look yaw=0 pitch=0 over 0.3s
+press right primary 0.1s
+wait 0.8s
+do follow-reload(left, R, right)
+log R.ammo R.state
+look yaw=15 pitch=-35 over 0.3s
+wait 0.5s
+shot reloaded pose
+end

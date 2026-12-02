@@ -1,0 +1,32 @@
+# Issue #9: with the FAMAS in the left hand, the right hand racks the
+# charging rod after an empty magazine reload (10-27 dedicated: every
+# left-held reload ended carry-role-change with the rack still owed).
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/9-famas-left-held-rack.kfs \
+#     --candidate <release> --wait 3600 --weapons KFGameContent.KFWeap_AssaultRifle_FAMAS
+setup map=KF-Outpost timeout=300 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+forbid log /KF2VR_WORLD_DROP phase=hold-release-stowed/
+
+draw left $weapon
+do ready
+log L.held L.ammo L.capacity L.reserve
+do empty(left, right, L)
+expect L.ammo == 0
+do start-reload(left, L)
+do remove-mag(left, right, L)
+do load-only(right)
+log reload.step L.needs_rack L.ammo L.held
+shot rack-owed pose
+do follow-reload(right, L, left)
+log L.ammo L.reserve L.state L.held
+expect L.held == KFWeap_AssaultRifle_FAMAS
+expect L.done == true within 3s
+snap L.capacity as cap
+expect L.ammo == @cap within 3s
+snap L.ammo as loaded
+press left trigger 60ms
+wait 0.4s
+expect L.ammo != @loaded
+end

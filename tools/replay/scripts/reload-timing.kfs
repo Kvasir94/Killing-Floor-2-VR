@@ -1,0 +1,16 @@
+# Reload pacing against stock (#21): the same physical reload as reload-hints,
+# with the stock weapon clip (name:position:rate:playing), ammo and reload
+# step traced every 0.1 s. Compare guns, e.g. the Doomstick
+# (KFWeap_Shotgun_ElephantGun) with the Hunting Shotgun (DoubleBarrel).
+setup map=KF-Outpost timeout=120 autoshot=off
+preset advanced
+include lib/common.kfs
+draw right $weapon
+do ready
+do start-empty(right, left, R)
+trace R.anim R.ammo reload.step every 0.1s for 40s
+do start-reload(right, R)
+do follow-reload(left, R, right)
+wait 1s
+log R.ammo R.anim
+end

@@ -1,0 +1,20 @@
+# Issue #38: the FAMAS empty-reload magazine guide starts at most 12 UU from
+# the seat (it used to start 20 UU below the well).
+define famas-guide-start(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    do remove-mag($gunhand, $worker, $gun)
+    repeat until reload.step == insert max 20 {
+        if reload.step == pouch {
+            move $worker to reload.target speed 90 tol 6 timeout 6
+            hold $worker grip
+            wait 0.3s
+        }
+        wait 0.15s
+    }
+    log reload.step dist(reload.target,reload.seat) dist(reload.held,reload.seat)
+    expect dist(reload.target,reload.seat) <= 12
+    shot guide-start pose
+    do follow-reload($worker, $gun, $gunhand)
+    expect $gun.done == true within 3s
+}

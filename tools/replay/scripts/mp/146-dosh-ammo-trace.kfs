@@ -1,0 +1,21 @@
+# #146 (Doshinegun online: the reload paid dosh but the owner's magazine stayed
+# empty): fire the Doshinegun dry on a dedicated server, reload it physically,
+# then the owner's magazine must show the server's count, the reload must
+# finish and the gun must fire again. The owner's and the authority's counts
+# are traced every 0.25 s for triage.
+setup map=KF-Outpost timeout=150 autoshot=off stall=0
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+draw right KFGameContent.KFWeap_AssaultRifle_Doshinegun
+do ready
+do start-empty(right, left, R)
+do start-reload(right, R)
+mark reload
+trace R.ammo R.srv_ammo R.state reload.step R.done every 0.25s for 20s
+do follow-reload(left, R, right)
+expect R.done == true within 5s
+expect R.ammo > 0 within 3s
+do agree(R)
+do fire-agree(right, R, 2)
+end

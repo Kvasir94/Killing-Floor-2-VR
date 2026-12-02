@@ -1,0 +1,51 @@
+# Tactical-perk physical reload: reload-hints with $perk's skill $skill on,
+# so the stock clips are the elite ones (tactical reload perk skills).
+# Commando 0, Support 1, Demolitionist 1, Sharpshooter/SWAT: see KFPerk_*.
+#   --weapons ar15 --var perk=KFPerk_Commando --var skill=0
+# Generic one-gun physical reload: right hand holds $weapon, the left hand
+# follows the production reload step targets (pouch, entry ring, rack, action)
+# until the reload asks for nothing more. Strokes are a straight pull along
+# the bore; a style whose action moves otherwise needs its own macro.
+#   python tools/replay/scripted.py --script tools/replay/scripts/reload-tactical.kfs --candidate <release> --weapons 9mm,ar15,mb500
+setup map=KF-Outpost timeout=90 autoshot=on
+default start=empty
+default perk=KFPerk_Commando
+default skill=0
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+perk $perk
+wait 1s
+skill $skill on
+log perk perk_level
+draw right $weapon
+do ready
+log R.held R.ammo R.reserve R.state
+shot loaded pose
+do start-$start(right, left, R)
+log R.ammo R.capacity R.reserve
+shot start pose
+if R.pump == true {
+    if R.ammo == 0 { do pump-open(left, R) }
+}
+do start-reload(right, R)
+# A magazine that X/A does not release (rifles, cycle-only shotguns) comes out by hand.
+if R.ready_to_load == false { do remove-mag(right, left, R) }
+log R.anim
+mark reload
+do follow-reload(left, R, right)
+wait 0.5s
+log R.ammo R.reserve R.state R.mag_out R.needs_rack
+expect R.mag_out == false within 2s
+expect R.needs_rack == false within 2s
+expect R.ammo > 0 within 2s
+shot reloaded pose
+# Fire only once the reload really finished: a shot into a half-done reload
+# muddies its ledger.
+if R.done == true {
+    press right trigger 60ms
+    wait 0.3s
+}
+expect R.state != none
+end

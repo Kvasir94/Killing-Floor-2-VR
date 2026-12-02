@@ -1,0 +1,33 @@
+# Issue #12 (screenshot verification): spent revolver cases leave from the
+# rear of their own chambers, not from the barrel or the back of the hand.
+# Two-hand SW500/Rhino: fire dry, open with X/A, look at the cylinder face,
+# tilt the muzzle up and capture the cases as they slide out.
+#   --weapons KFGameContent.KFWeap_Revolver_SW500,KFGameContent.KFWeap_Pistol_ChiappaRhino
+setup map=KF-Outpost timeout=150 autoshot=off res=1920x1080
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+snap props.cases as c0
+do start-reload(right, R)
+wait 1s
+log reload.step props.cases
+expect props.cases == @c0
+release left grip
+# Bring the open cylinder in front of the eyes, then tilt the muzzle up.
+pose right body offset (30, 8, -12) rot (-10, 0, 0) over 0.3s
+look at R.action over 0.3s
+wait 0.3s
+shot cylinder-open pose
+pose right body offset (28, 8, -6) rot (65, 0, 0) over 0.3s
+wait 0.12s
+shot cases-leaving pose
+wait 0.15s
+shot cases-falling pose
+wait 0.8s
+log props.cases
+expect props.cases > @c0
+end

@@ -1,0 +1,50 @@
+# Grenade grip hand pose (authored VRGrenadeGripPose): take the chest grenade
+# with the left hand and capture the fingers from several angles, next to an
+# empty fist. Run per perk with --var perk=KFPerk_...; logs L.fingers per state.
+default perk=KFPerk_Commando
+setup map=KF-Outpost timeout=120 autoshot=off res=1920x1080
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right KFGameContent.KFWeap_Pistol_9mm
+perk $perk
+wait 2s
+do ready
+
+log L.curl_axes R.curl_axes
+# Empty fist for reference.
+pose left body offset (42, -6, -14) rot (0, 0, 0) over 0.4s
+look at wrist.left over 0.3s
+log L.fingers
+hold left grip
+wait 0.6s
+log L.fingers
+shot fist pose
+release left grip
+wait 0.4s
+
+mark grab
+move left to grenade speed 60 tol 2 timeout 4
+hold left grip
+expect log /KF2VR_GRENADE grip hand=0/ since grab
+trace L.carry L.grip every 0.1s for 6s
+wait 0.4s
+pose left body offset (42, -6, -14) rot (0, 0, 0) over 0.5s
+look at wrist.left over 0.3s
+wait 0.6s
+log L.carry L.grip L.fingers
+shot grenade-palm pose
+pose left body offset (40, -6, -12) rot (0, 90, 0) over 0.3s
+wait 0.5s
+shot grenade-yaw90 pose
+pose left body offset (40, -6, -12) rot (0, 90, -90) over 0.3s
+wait 0.5s
+shot grenade-yaw90-roll-90 pose
+pose left body offset (40, -6, -12) rot (0, 90, 90) over 0.3s
+wait 0.5s
+shot grenade-yaw90-roll90 pose
+pose left body offset (40, -6, -12) rot (0, 150, 0) over 0.3s
+wait 0.5s
+shot grenade-yaw150 pose
+end

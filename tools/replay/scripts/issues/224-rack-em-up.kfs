@@ -1,0 +1,48 @@
+# Issue #224 (Rack 'em Up shows no counter, only the sound): the Rhythm Method
+# streak shows as a small blood splat beside the headshot Zed's head. Gunslinger
+# with Rack 'em Up (skill 2) on; five stock head hits reported to the perk, as a
+# weapon impact would be; screenshots from the player's eye at each beat.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/224-rack-em-up.kfs --candidate <release> --weapons KFGameContent.KFWeap_Pistol_Deagle
+setup map=KF-Outpost timeout=120 autoshot=off res=1280x720
+preset manual
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+perk KFPerk_Gunslinger
+wait 1s
+skill 2 on
+draw right $weapon
+do ready
+spawn gorefast dist 260 yaw 28
+wait 1.5s
+look at nearest(KFPawn_ZedGorefast) over 0.4s
+wait 0.5s
+shot before
+headshot KFPawn_ZedGorefast damage 1
+wait 0.09s
+shot x1-slap
+wait 0.4s
+shot x1-settled
+wait 0.2s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.5s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.08s
+shot x3-slap
+wait 0.5s
+shot x3-settled
+wait 0.2s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.5s
+headshot KFPawn_ZedGorefast damage 1
+wait 0.05s
+shot x5-slap
+wait 0.15s
+shot x5-glint
+wait 0.6s
+shot x5-settled
+expect log /KF2VR_RACKEMUP hit count=5/
+wait 1.3s
+shot x5-drying
+wait 1s
+shot gone
+end

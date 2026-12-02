@@ -1,0 +1,19 @@
+# Issue #41: walking with the FAMAS (its secondary hint unbound) must not hitch
+# twice a second or spam Accessed None warnings.
+#   --weapons KFGameContent.KFWeap_AssaultRifle_FAMAS
+setup map=KF-Outpost timeout=150 autoshot=off
+preset advanced
+set LocomotionMode=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+wait 2s
+mark walk
+watch frame_ms < 60
+walk forward 4s
+walk back 4s
+log frame_ms pawn.travel
+forbid log /Accessed None/ since walk
+end

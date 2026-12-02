@@ -1,0 +1,28 @@
+# Issue #109: in physical mode with a free hand, dry-firing a revolver and
+# pressing X/A must not play a stock reload that adds no rounds. The ammo
+# ledger fails any reload, stock or physical, that ends without new rounds.
+#   --weapons <Buckshot and Rhino class paths from weapon-catalog.json>
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+set bLoseReloadAmmo=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+do empty(right, left, R)
+repeat 4 {
+    press right trigger 40ms
+    wait 80ms
+}
+wait 0.5s
+log R.state R.ammo R.reserve R.reloading
+press right primary 0.1s
+wait 3s
+log R.state R.ammo R.reserve R.reloading R.cyl_seated
+shot after-xa pose
+do follow-reload(left, R, right)
+wait 1s
+log R.state R.ammo R.reserve
+expect R.ammo > 0 within 3s
+end

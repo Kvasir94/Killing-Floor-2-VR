@@ -1,0 +1,100 @@
+# Issues #213 (Katana swings at Zeds usually don't register) and the stock-melee
+# feel pass: swing shapes a player makes in the headset, each three times on a
+# Clot, with the blade ($weapon) in one hand. Every swing logs a KF2VR_MELEE line with
+# its hit count; a case passes when one of its swings lands.
+#   control  the harness slash, ~830 UU/s sideways through the chest
+#   fast     the same path in 0.035 s (~2900 UU/s), a quick cut
+#   windup   a pull back to the left, then straight into the cut
+#   inner    the blade level and pointing at the Zed, swept across it with
+#            the head centre past the spine: only the inner blade the fix
+#            added crosses the torso. This Clot spawns off to the side, clear
+#            of earlier corpses.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/213-melee-swing-sweep.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana,KFGameContent.KFWeap_Edged_Zweihander
+setup map=KF-Outpost timeout=240 autoshot=off stall=0 res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# A new Clot for every swing: kills and the wave's own Zeds must not leave
+# the swing aimed at a corpse or a distant Zed.
+define fresh() {
+    spawn clot dist 180
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 95 face timeout 6
+}
+
+# Reach the start pose from well off to the Zed's left with the blade upright,
+# then ease in under the swing start speed (180 UU/s): a quick move straight
+# from the ready pose carries the blade through the Zed and lands (or kills)
+# before the measured swing.
+define start(hand) {
+    hold $hand grip
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -120, -60) in body rot (0, 0, 0) over 0.35s
+    pose $hand zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, -50, -60) in body rot (-35, 0, 0) over 1.0s
+    wait 0.2s
+}
+
+console god
+draw right $weapon
+do ready
+
+mark case_control
+repeat 3 {
+    do fresh()
+    do start(right)
+    # Marker: swings logged after this line are the measured one.
+    log nearest(Alive_KFPawn_ZedClot_Alpha).dist
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.12s
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+
+mark case_fast
+repeat 3 {
+    do fresh()
+    do start(right)
+    # Marker: swings logged after this line are the measured one.
+    log nearest(Alive_KFPawn_ZedClot_Alpha).dist
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.035s
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+
+mark case_windup
+repeat 3 {
+    do fresh()
+    do start(right)
+    # Marker: swings logged after this line are the measured one.
+    log nearest(Alive_KFPawn_ZedClot_Alpha).dist
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-35, -110, -55) in body rot (-35, 0, 0) over 0.2s
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-15, 50, -60) in body rot (-35, 0, 0) over 0.16s
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+
+mark case_inner
+repeat 3 {
+    spawn clot dist 180 yaw 60
+    wait 1s
+    goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 80 face timeout 6
+    hold right grip
+    # Lay the blade level, pointing at the Zed (rot -70 in the Katana and
+    # Zweihander grips, measured: rot 0 stands it ~70 degrees up), well off
+    # to the Zed's left, then bring its head centre in slowly beside it.
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -120, -5) in body rot (0, 0, 0) over 0.35s
+    pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-60, -90, -5) in body rot (-70, 0, 0) over 1.0s
+    move right right.blade to zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (24, -60, -5) in body speed 150 tol 4 timeout 2
+    wait 0.2s
+    shot inner-start pose
+    log dist(R.blade, zed(Alive_KFPawn_ZedClot_Alpha, Spine2))
+    # Marker: swings logged after this line are the measured one.
+    log nearest(Alive_KFPawn_ZedClot_Alpha).dist
+    # Sweep across with the head centre 24 UU past the spine: the inner blade
+    # the fix added (Katana 15-51, Zweihander 40-72) crosses the torso and the
+    # old head passes behind it.
+    move right right.blade to zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (24, 60, -5) in body speed 800 tol 12 timeout 0.4
+    wait 0.4s
+    log nearest(Alive_KFPawn_ZedClot_Alpha).health
+}
+do ready
+end

@@ -1,0 +1,29 @@
+# Issue #145: after a full physical reload from empty, the G18, Medic Rifle GL
+# and Teslauncher stop firing (the AR-15 still fires). Empties the gun, reloads
+# it with the left hand, fires three taps and expects the magazine to drop.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/145-fire-after-reload.kfs --candidate <release> --weapons KFGameContent.KFWeap_SMG_G18,KFGameContent.KFWeap_AssaultRifle_MedicRifleGrenadeLauncher,KFGameContent.KFWeap_AssaultRifle_HRGTeslauncher,ar15
+setup map=KF-Outpost timeout=120 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+draw right $weapon
+do ready
+wait 1s
+do start-empty(right, left, R)
+if R.pump == true {
+    if R.ammo == 0 { do pump-open(left, R) }
+}
+do start-reload(right, R)
+if R.ready_to_load == false { do remove-mag(right, left, R) }
+do follow-reload(left, R, right)
+wait 0.5s
+expect R.ammo > 0 within 2s
+snap R.ammo as loaded
+repeat 3 {
+    press right trigger 60ms
+    wait 150ms
+}
+wait 0.5s
+log R.ammo R.state R.slide_lock
+expect R.ammo < @loaded
+end

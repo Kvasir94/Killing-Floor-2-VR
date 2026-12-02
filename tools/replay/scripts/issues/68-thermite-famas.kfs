@@ -1,0 +1,66 @@
+# Issue #68 (the parts after the M4): the Thermite Bore cycles its handle
+# after a shot and fires again; the FAMAS underbarrel shotgun owes a pump
+# after a secondary shot (needs_pump2), which blocks the next one until the
+# pump stage of its secondary session is worked, then it fires again. (Dragon's
+# Breath single-shell seating, paid once each, passed in logic-batch2.)
+#   --weapons KFGameContent.KFWeap_RocketLauncher_ThermiteBore,KFGameContent.KFWeap_AssaultRifle_FAMAS
+setup map=KF-Outpost timeout=180 autoshot=on
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define fire2 {
+    hold right primary
+    press right trigger 60ms
+    release right primary
+    wait 0.8s
+}
+
+draw right $weapon
+do ready
+log R.held R.ammo R.capacity R.ammo2 R.reserve2 R.family
+
+if R.held == KFWeap_RocketLauncher_ThermiteBore {
+    snap R.ammo as a0
+    press right trigger 0.2s
+    wait 1s
+    log R.ammo R.needs_cycle R.action R.state
+    expect R.ammo != @a0
+    shot after-shot pose
+    if R.needs_cycle == true { do cycle(left, R) }
+    log R.ammo R.needs_cycle R.action
+    expect R.needs_cycle == false within 2s
+    snap R.ammo as a1
+    press right trigger 0.2s
+    wait 1s
+    log R.ammo R.needs_cycle
+    expect R.ammo != @a1
+}
+
+if R.held == KFWeap_AssaultRifle_FAMAS {
+    snap R.ammo2 as s0
+    do fire2
+    log R.ammo2 R.reserve2 R.needs_pump2 R.reloading2
+    expect R.ammo2 != @s0
+    expect R.needs_pump2 == true within 1s
+    # The debt blocks the next secondary shot until it is worked.
+    snap R.ammo2 as s1
+    do fire2
+    expect R.ammo2 == @s1
+    shot pump-owed pose
+    # An A double-tap opens the secondary session on its pump stage; the left
+    # hand works the stroke.
+    press right primary 0.08s
+    wait 0.1s
+    press right primary 0.08s
+    wait 0.8s
+    log R.reloading2 R.stage2 reload.step2
+    expect R.reloading2 == true within 2s
+    do follow-secondary(left, R)
+    log R.ammo2 R.needs_pump2 R.reloading2
+    expect R.needs_pump2 == false within 2s
+    do fire2
+    log R.ammo2 R.needs_pump2
+    expect R.ammo2 != @s1
+}
+end

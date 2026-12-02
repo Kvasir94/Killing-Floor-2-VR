@@ -1,0 +1,24 @@
+# #34 positive control: a dropped, partly full 9mm magazine is a gravity
+# target. Passed on 234710 in the harness lane: L.gravity=VRWorldDropMagazine
+# at 263 UU. Settings matter: with bLoseReloadAmmo=False the dropped magazine
+# carries no rounds and is not a target, so leave LOSE at its default (on).
+setup map=KF-Outpost timeout=90 autoshot=off
+preset advanced
+set bWorldWeaponDrops=True bDisableGravityPull=False bAllowOtherWeaponPickup=True
+set bFreeWeaponCycling=True LocomotionMode=0
+include lib/common.kfs
+draw right KFGameContent.KFWeap_Pistol_9mm
+do ready
+do start-partial(right, left, R)
+# X/A drops the magazine (not remove-mag's hand pull).
+press right primary 0.1s
+wait 1.5s
+log count(VRWorldDropMagazine) nearest(VRWorldDropMagazine).dist
+walk back 0.8s
+look at nearest(VRWorldDropMagazine) over 0.3s
+pose left body offset (45, -25, -5) over 0.3s
+aim left at nearest(VRWorldDropMagazine)
+wait 1s
+log L.gravity nearest(VRWorldDropMagazine).dist L.grip L.carry
+expect L.gravity == VRWorldDropMagazine
+end

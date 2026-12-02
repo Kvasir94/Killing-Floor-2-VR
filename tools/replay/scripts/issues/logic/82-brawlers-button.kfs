@@ -1,0 +1,11 @@
+# Issue #82: Blast Brawlers reload on X/A (button-only in every mode) and
+# finish with a full load.
+define brawlers-button(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    log $gun.ammo $gun.capacity $gun.reserve
+    snap $gun.capacity as cap
+    press $gunhand primary 0.1s
+    wait until $gun.ammo == @cap timeout 8s soft
+    log $gun.ammo $gun.reserve $gun.state
+    expect $gun.ammo == @cap
+}

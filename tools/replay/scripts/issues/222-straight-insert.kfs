@@ -1,0 +1,59 @@
+# Issue #222 (M14 EBR magazine won't seat from behind the well), ruling R60:
+# a rock-in well also takes a magazine pushed nearly straight up its own axis.
+# mode=straight brings the magazine up from behind and below, presents it at
+# the well's straight entry (reload.straight) and pushes it home; it must be
+# captured on the straight entry and seat. mode=stock follows the stock angle
+# (control: still captured, on the stock entry). An AR-15 has no straight
+# entry; run it in mode=stock as the unchanged-gun control.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/222-straight-insert.kfs --candidate <release> --weapons KFGameContent.KFWeap_Rifle_M14EBR --var mode=straight
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/222-straight-insert.kfs --candidate <release> --weapons KFGameContent.KFWeap_Rifle_M14EBR,ar15 --var mode=stock
+setup map=KF-Outpost timeout=150 autoshot=on
+preset manual
+include ../lib/common.kfs
+default mode=stock
+forbid log /Critical:|Assertion failed/
+draw right $weapon
+do ready
+wait 1s
+do start-empty(right, left, R)
+do start-reload(right, R)
+if R.ready_to_load == false { do remove-mag(right, left, R) }
+define insert-straight {
+    # Start behind and below the well, then come in along the well's axis.
+    pose left reload.seat offset (-12, 0, -14) in gun over 0.5s
+    wait 0.2s
+    shot behind pose
+    move left reload.held to reload.straight speed 40 tol 1.5 timeout 6 align track
+    shot straight-entry pose
+    repeat until reload.step != insert max 3 {
+        move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+        wait until reload.step != insert timeout 1s soft
+    }
+    shot seated pose
+    expect log /phase=capture weapon=KFWeap_Rifle_M14EBR straight=True/ since fetch
+}
+define insert-stock {
+    move left reload.held to reload.target speed 45 tol 2 timeout 6 align track
+    repeat until reload.step != insert max 3 {
+        move left reload.held to reload.seat speed 20 tol 0.3 timeout 4 align track
+        wait until reload.step != insert timeout 1s soft
+    }
+    shot seated pose
+    forbid log /phase=capture weapon=\S+ straight=True/
+}
+mark fetch
+repeat until reload.step == insert max 4 {
+    release left grip
+    wait 0.1s
+    move left to reload.target speed 90 tol 6 timeout 6
+    hold left grip
+    wait 0.4s
+}
+expect reload.step == insert within 1s
+do insert-$mode
+expect reload.step != insert within 1s
+release left grip
+wait 0.4s
+log R.ammo R.mag_out reload.step
+expect R.mag_out == false
+end

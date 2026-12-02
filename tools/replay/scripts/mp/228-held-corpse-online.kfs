@@ -1,0 +1,115 @@
+# Issues #226 (teammates don't see limbs taken off corpses) and #228 (held and
+# thrown corpses online): what another player sees of a corpse you cut, pick
+# up and throw on a dedicated server. Two clients: the actor kills a Clot,
+# cuts a part (the head) off the corpse well after the stock 3 s window, takes
+# the corpse in its free left hand, lifts it high, holds it, then throws it.
+# The observer stands facing the actor, checks that its own copy loses the
+# same part and traces where that copy is (z rises while held, then it
+# flies), with a capture every second from its eye.
+#   python tools/replay/scripted_mp.py --fixture mp --script tools/replay/scripts/mp/228-held-corpse-online.kfs --candidate <release> --clients 2 --matrix var.role=actor,observer
+setup map=KF-Outpost timeout=420 autoshot=off stall=0 res=1280x720
+default role=actor
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+define role-actor {
+    console god
+    draw right KFGameContent.KFWeap_Edged_Katana timeout 15
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    wait until nearest(KFPawn_Human).dist < 520 timeout 120s soft
+    wait 3s
+    spawn clot dist 110
+    wait until count(KFPawn_Monster) >= 1 timeout 8s
+    wait 1s
+    mark kill
+    # Heavy Katana swings (227-melee-online.kfs) until the Clot dies.
+    repeat until nearest(KFPawn_Monster).health <= 0 max 6 {
+        goto nearest(Alive_KFPawn_ZedClot_Alpha) dist 190 face timeout 6
+        hold right grip
+        pose right zed(KFPawn_ZedClot_Alpha, Spine2) offset (-70, -150, -20) in body rot (0, 0, 0) over 0.35s
+        pose right zed(KFPawn_ZedClot_Alpha, Spine2) offset (-40, -140, -40) in body rot (-35, 0, 0) over 1.0s
+        wait 0.2s
+        pose right zed(KFPawn_ZedClot_Alpha, Spine2) offset (-15, 90, -60) in body rot (-35, 0, 0) over 0.15s
+        wait 0.6s
+    }
+    do ready
+    expect nearest(KFPawn_Monster).health <= 0 within 3s
+    # Let the ragdoll settle on every machine, then cut a forearm off it.
+    wait 4s
+    log nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z nearest(KFPawn_Monster).gore
+    mark cut
+    # Heavy swings through the corpse's neck until a part comes off. One
+    # heavy blow kills the Clot since the melee rulings (MELEE_SPEC M19-M27)
+    # and its body can land 2 m or more away, out of the blade's reach: step
+    # up to the corpse before each swing.
+    repeat until nearest(KFPawn_Monster).gore > 0 max 3 {
+        goto nearest(KFPawn_Monster) dist 100 face timeout 8
+        hold right grip
+        pose right zed(KFPawn_ZedClot_Alpha, head) offset (-70, -150, 30) in body rot (0, 0, 0) over 0.35s
+        pose right zed(KFPawn_ZedClot_Alpha, head) offset (-40, -140, 20) in body rot (-35, 0, 0) over 1.0s
+        wait 0.2s
+        pose right zed(KFPawn_ZedClot_Alpha, head) offset (-15, 90, 0) in body rot (-35, 0, 0) over 0.15s
+        wait 0.6s
+    }
+    log nearest(KFPawn_Monster).gore
+    expect log /KF2VR_CORPSE action=gore-sent/ since cut
+    do ready
+    wait 2s
+    mark grab
+    # Step up to the body: the grab reach is the arm's, not the blade's.
+    # The Clot is spawned close, but the killing blow can still throw the
+    # corpse beyond the free arm's reach: walk up to it first.
+    goto nearest(KFPawn_Monster) dist 60 face timeout 8
+    look at nearest(KFPawn_Monster) over 0.2s
+    log nearest(KFPawn_Monster).dist
+    repeat until L.carry == zed max 3 {
+        release left grip
+        move left to zed(KFPawn_ZedClot_Alpha, Spine2) speed 90 tol 12 timeout 6 track
+        hold left grip
+        wait until L.carry == zed timeout 3s soft
+    }
+    expect L.carry == zed
+    expect log /KF2VR_CORPSE action=hold-sent/ since grab
+    # Lift it high and hold it there while the observer looks.
+    pose left body offset (40, -20, 35) over 0.8s
+    wait 1s
+    log nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z
+    wait 5s
+    mark throw
+    pose left body offset (10, -25, 20) over 0.3s
+    nudge left (130, 0, 50) over 0.15s
+    release left grip
+    wait 3s
+    log nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z
+    expect L.carry == none
+    # Stay connected until the observer has finished.
+    wait until count(Alive_KFPawn_Human) < 2 timeout 120s soft
+}
+
+define role-observer {
+    do ready
+    wait until count(KFPawn_Human) >= 2 timeout 240s
+    goto nearest(KFPawn_Human) dist 330 face timeout 20
+    wait until count(KFPawn_Monster) >= 1 timeout 120s
+    wait until nearest(KFPawn_Monster).health <= 0 timeout 60s
+    wait 2s
+    mark watch
+    look at nearest(KFPawn_Monster) over 0.3s
+    log nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z nearest(KFPawn_Monster).physics nearest(KFPawn_Monster).gore
+    trace nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z nearest(KFPawn_Monster).speed nearest(KFPawn_Monster).gore dist(nearest(KFPawn_Monster),nearest(KFPawn_Human)) every 0.25s for 55s
+    repeat 50 {
+        shot observer pose
+        wait 1s
+    }
+    log nearest(KFPawn_Monster).x nearest(KFPawn_Monster).y nearest(KFPawn_Monster).z nearest(KFPawn_Monster).gore
+    # The cut can land before this client's watch mark: check the whole log.
+    expect nearest(KFPawn_Monster).gore > 0
+    expect log /KF2VR_CORPSE action=gore-apply .* played=True/
+    expect log /KF2VR_CORPSE action=hold-begin/ since watch
+    expect log /KF2VR_CORPSE action=hold-end hand=0 throw=[1-9]/ since watch
+}
+
+do role-$role
+end

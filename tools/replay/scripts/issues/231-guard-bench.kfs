@@ -1,0 +1,74 @@
+# Issue 231 (rebuild guards and parries on the melee spec, G1-G3, G9): a guard
+# is cover, read when a Zed's hit lands, and a parry is a guard the player met.
+# One Gorefast attacks the player in each case; the cases read the KF2VR_GUARD
+# lines the weapon (up, down, met, effect) and the authority (block, parry)
+# write. A log check runs from its mark to the end of the log, so the cases go
+# from most to least: met, then held, then lowered.
+#   met      the weapon pushed toward the Gorefast again and again: a hit that
+#            lands on a push is parried
+#   held     the weapon drifted slowly in front of the chest and held still:
+#            hits are blocked, never parried
+#   lowered  the weapon down at the hip: nothing is blocked or parried
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/231-guard-bench.kfs --candidate <release> --weapons KFGameContent.KFWeap_Edged_Katana KFGameContent.KFWeap_Edged_FireAxe KFGameContent.KFWeap_Knife_Commando
+setup map=KF-Outpost timeout=300 autoshot=off stall=0 res=1280x720
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+# SpawnAI, not the spawn op: the stock SpawnZed cheat makes a Zed with no
+# controller, which never attacks. The Gorefast walks in from the front.
+define fresh() {
+    console KillZeds
+    wait 0.5s
+    console SpawnAI GF 200
+    wait until nearest(Alive_KFPawn_ZedGorefast).dist < 140 timeout 15s
+}
+
+# Replays start in practice mode, where the player takes no damage and so
+# nothing reaches the guard: turn damage on.
+console mutate VRPractice damage
+draw right $weapon
+do ready
+hold right grip
+
+pose right body offset (22, 0, -20) in body rot (0, -90, 0) over 1.0s
+do fresh()
+mark case_met
+log health
+repeat 10 {
+    pose right body offset (22, 0, -20) in body rot (0, -90, 0) over 0.5s
+    pose right body offset (46, 0, -20) in body rot (0, -90, 0) over 0.25s
+    wait 0.3s
+}
+shot guard_met pose
+log health
+expect log /KF2VR_GUARD kind=met/ since case_met
+expect log /KF2VR_GUARD kind=parry/ since case_met
+expect log /KF2VR_GUARD kind=effect parry=1/ since case_met
+
+# Lowered while the next Gorefast walks in, then drifted up slowly: a guard
+# that was not met.
+console KillZeds
+pose right body offset (10, 25, -70) in body rot (-20, 0, 0) over 1.0s
+do fresh()
+pose right body offset (40, 0, -20) in body rot (0, -90, 0) over 2.5s
+wait 0.8s
+mark case_held
+log health
+wait 5s
+shot guard_held pose
+log health
+expect log /KF2VR_GUARD kind=block/ since case_held
+forbid log /KF2VR_GUARD kind=parry/ since case_held
+
+# Point down at the hip: no part of the weapon is in front of the chest.
+pose right body offset (10, 25, -70) in body rot (-170, 0, 0) over 1.5s
+wait 0.5s
+mark case_lowered
+log health
+wait 4s
+shot guard_lowered pose
+log health
+forbid log /KF2VR_GUARD kind=(block|parry)/ since case_lowered
+console KillZeds
+end

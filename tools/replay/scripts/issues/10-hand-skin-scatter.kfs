@@ -1,0 +1,44 @@
+# Issue #10 (Zeds, guns and the scene show through the VR hands). The hands'
+# exposed skin carried the stock skin-scattering flag, and in the world pass
+# KF2's screen-space skin blur (KFGame.exe 0x306ed0, docs/re/10-skin-scattering-pass.md)
+# mixes each flagged pixel with its neighbours, wider the nearer the pixel is
+# to the eye, keeping any neighbour within about 33 cm of its depth. At arm's
+# length that pulls a Zed, a gun or a wall just behind the hand into the skin.
+# This run holds the free left hand in front of a standing Clot at two gaps and
+# alternates the blur on and off (the Clot's idle sway is the only change
+# between neighbouring shots). The glove leather is the control: it carries no
+# flag and stays solid either way. A build whose hands carry no flag must look
+# the same with the blur on as with it off.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/10-hand-skin-scatter.kfs --candidate <release> --weapons 9mm --fixture visual --wait 1800
+setup map=KF-Outpost timeout=300 autoshot=off res=1920x1080 stall=0
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+
+define view(tag) {
+    wait 0.9s
+    shot $tag pose
+    wait 0.6s
+}
+define gap(tag, reach) {
+    pose left body offset ($reach, -6, -22) rot (0, 10, -80) over 0.5s &
+    pose right body offset (30, 30, -40) rot (0, 0, 0) over 0.5s
+    sync
+    console scale set AllowSubsurfaceScattering True
+    do view($tag-1-blur-on)
+    console scale set AllowSubsurfaceScattering False
+    do view($tag-2-blur-off)
+    console scale set AllowSubsurfaceScattering True
+    do view($tag-3-blur-on)
+    console scale set AllowSubsurfaceScattering False
+    do view($tag-4-blur-off)
+    console scale set AllowSubsurfaceScattering True
+}
+
+console god
+do ready
+do face-clot(85)
+wait 1s
+do gap(near-zed, 60)
+do gap(near-eye, 34)
+end

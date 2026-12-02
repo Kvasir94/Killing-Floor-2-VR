@@ -1,0 +1,32 @@
+# Hip reload then chest rack, baseline for #114: a loaded gun in the right
+# hand keeps the left hand's Deagle on its hip reload; after the hip insert
+# the Deagle's slide racks on the chest. (A body rack only exists after a hip
+# reload: VRInteractiveReload.BodyFinishReady.)
+#   python tools/replay/scripted.py --script tools/replay/scripts/hip-chest-rack.kfs --candidate <release> --wait 3600
+setup map=KF-Outpost timeout=150 autoshot=on
+default other=KFGameContent.KFWeap_Pistol_9mm
+preset advanced
+include lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $other
+draw left KFGameContent.KFWeap_Pistol_Deagle
+do ready
+log R.held L.held R.ammo
+do empty(left, right, L)
+press left primary 0.1s
+wait until L.mag_out == true timeout 3s
+move left L.mag to hip.left speed 60 tol 1.5 timeout 6
+wait 0.5s
+log L.mag_out L.needs_rack L.ammo reload.step
+expect L.mag_out == false within 3s
+shot deagle-inserted pose
+do chest-rack(left)
+log L.needs_rack L.ammo L.state
+expect L.needs_rack == false within 1s
+snap L.ammo as loaded
+press left trigger 60ms
+wait 0.4s
+expect L.ammo != @loaded
+shot deagle-fired pose
+end

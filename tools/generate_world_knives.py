@@ -17,7 +17,8 @@ from generate_floating_hands import bone_data, decode_geometry
 from generate_reload_props import read_psk, bind_frames, build_ammo_object, export_static, sha256
 
 ROOT = Path(__file__).resolve().parents[1]
-GAME = Path('D:/SteamLibrary/steamapps/common/killingfloor2/KFGame/BrewedPC')
+from kf2_paths import game_root, umodel  # noqa: E402
+GAME = game_root() / 'KFGame/BrewedPC'
 EXPORT = ROOT / 'build/world-weapon-assets/export'
 OUT = ROOT / 'build/hand-meshes'
 SCHEMA = 'kf2vr/world-knives/1'
@@ -156,7 +157,7 @@ def main():
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--prepare', action='store_true')
-    parser.add_argument('--umodel', default='umodel.exe')
+    parser.add_argument('--umodel', default=str(umodel()))
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     args = parser.parse_args(argv)
     rows = inputs()

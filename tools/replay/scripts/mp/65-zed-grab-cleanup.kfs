@@ -1,0 +1,50 @@
+# Issue #65, the parts 65-zed-grab-online.kfs leaves out: a menu opening
+# mid-hold lets the Zed go, and dying mid-hold lets it go. The host's
+# permission Off is 65-zed-grab-permission-off.kfs.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/65-zed-grab-cleanup.kfs --candidate <release> --clients 1
+setup map=KF-Outpost timeout=200 autoshot=off stall=0
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+define grab-clot {
+    look at nearest(KFPawn_Monster) over 0.4s
+    goto nearest(KFPawn_Monster) dist 175 face timeout 10
+    move right to zed(head) speed 90 tol 3 timeout 5 track
+    hold right grip
+    wait until R.carry == zed timeout 2s soft
+}
+
+draw left KFGameContent.KFWeap_Pistol_9mm
+do ready
+spawn clot dist 140
+wait until count(KFPawn_Monster) >= 1 timeout 8s
+wait 1.5s
+
+# A menu opening mid-hold lets the Zed go.
+do grab-clot
+expect R.carry == zed
+trader open
+wait until trader == true timeout 6s soft
+wait 1s
+log R.carry trader
+expect R.carry != zed within 2s
+trader close
+release right grip
+wait 1s
+
+# Dying mid-hold lets it go.
+do grab-clot
+expect R.carry == zed
+mark death
+# Online the stock ServerSuicide ignores a pawn spawned under 10 s ago
+# (Engine PlayerController: "TimeSeconds - Pawn.LastStartTime > 10"), so ask
+# until the pawn is dead.
+repeat until health <= 0 max 15 {
+    console suicide
+    wait 1s
+}
+wait 1s
+log R.carry health
+expect R.carry != zed within 2s
+expect log /KF2VR_ZEDGRAB action=drop hand=1/ since death
+end

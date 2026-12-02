@@ -1,0 +1,60 @@
+# Issue #227, reverse grip (Kvasir94 2026-11-09): holding the trigger on the
+# hand holding a class knife or the Katana spins it into a reverse grip until
+# release. Photographs forward, mid-turn, reversed (at the hip and raised to
+# the eye), a downward hammer stab into a Clot, which should land as a stock
+# thrust (KF2VR_MELEE ... thrust=1), and the turn back on release. The
+# R.reverse probe reads the phase (0 forward, 1 in, 2 reversed, 3 back);
+# R.reverse_deg the turn in degrees.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-reverse-grip.kfs --candidate <release> --weapons KFGameContent.KFWeap_Knife_Commando,KFGameContent.KFWeap_Edged_Katana
+setup map=KF-Outpost timeout=200 autoshot=off stall=0 res=1280x720
+preset advanced
+default dist=100
+# How high above the Zed's chest the hammer stab starts: the reversed point
+# must begin outside the body (--var up=140 for the Katana's long blade).
+default up=75
+include ../lib/common.kfs
+include ../lib/melee.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+draw right $weapon
+do ready
+do face-clot($dist)
+do stance(right)
+# Held up in front of the eye, so the grip reads clearly.
+pose right body offset (32, 10, -2) in body rot (-10, 40, 0) over 0.4s
+wait 0.5s
+shot forward pose
+expect R.reverse == 0
+hold right trigger
+wait 0.08s
+shot turning pose
+wait until R.reverse == 2 timeout 2s
+wait 0.2s
+shot reversed pose
+pose right body offset (32, 10, -2) in body rot (-10, 40, 0) over 0.4s
+wait 0.5s
+shot reversed-raised pose
+# Back down to the hip: a raised blade at the face reads as a guard, and
+# a stroke re-arms only after the hand settles.
+pose right body offset (20, 22, -45) in body rot (-20, 0, 0) over 0.4s
+# Still at the hip long enough to re-arm (settle time or reset travel).
+wait 1.0s
+# A hammer stab: the reversed point leads straight down into the Clot.
+mark stab
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-14, 0, $up) in body rot (-20, 0, 0) over 0.45s
+wait 0.25s
+pose right zed(Alive_KFPawn_ZedClot_Alpha, Spine2) offset (-12, 0, -10) in body rot (-20, 0, 0) over 0.15s &
+wait 0.06s
+shot stab-mid pose
+wait 0.5s
+expect log /KF2VR_MELEE kind=melee hits=[1-9].* thrust=1/ since stab
+expect R.reverse == 2
+release right trigger
+wait 0.1s
+shot turning-back pose
+wait until R.reverse == 0 timeout 2s
+wait 0.2s
+shot forward-again pose
+do ready
+end

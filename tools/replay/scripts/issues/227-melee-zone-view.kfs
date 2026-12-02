@@ -1,0 +1,35 @@
+# Issue #227 (melee plan): the measured hit volumes on the live weapon. With
+# bMeleeDebugDraw on, VRPhysicalMelee draws the head (orange), shaft and hilt
+# (blue) and stab spike (yellow) on the held weapon every frame; this holds the
+# weapon in front of the eye at four angles and photographs each, so the
+# volumes can be checked against the blade the player sees.
+#   python tools/replay/scripted.py --script tools/replay/scripts/issues/227-melee-zone-view.kfs --candidate <release> --weapons <melee classes...>
+setup map=KF-Outpost timeout=120 autoshot=off stall=0 res=1600x900
+preset advanced
+set bMeleeDebugDraw=True
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+console god
+draw right $weapon
+do ready
+look yaw=0 pitch=0
+hold right grip
+# Upright, a little right of centre.
+pose right body offset (45, 12, -18) in body rot (0, 0, 0) over 0.4s
+wait 0.4s
+shot upright pose
+# Laid level and pointing ahead.
+pose right body offset (40, 10, -22) in body rot (-70, 0, 0) over 0.4s
+wait 0.4s
+shot level pose
+# Laid across the view, edge down.
+pose right body offset (45, 18, -12) in body rot (-70, -80, 0) over 0.4s
+wait 0.4s
+shot across pose
+# Across the view, turned a quarter about the blade.
+pose right body offset (45, 18, -12) in body rot (-70, -80, 90) over 0.4s
+wait 0.4s
+shot across-turned pose
+do ready
+end

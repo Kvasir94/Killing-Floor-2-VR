@@ -1,0 +1,22 @@
+# Issue #31 (floor pickup slice), per Kvasir94's ruling (2026-11-01): under Hold
+# grip a gun picked off the floor stays only while the grip is held and
+# drops when it is released; it does not latch like a spawn gun.
+define hold-latch(gunhand) {
+    hold $gunhand grip
+    wait 0.2s
+    release $gunhand grip
+    wait 1.5s
+    log R.held count(VRWorldDropGun)
+    move $gunhand to nearest(VRWorldDropGun) speed 120 tol 8 timeout 6 track
+    hold $gunhand grip
+    wait until R.held != none timeout 3s
+    do ready
+    wait 1s
+    log R.held R.grip
+    expect R.held != none
+    shot held-pickup pose
+    release $gunhand grip
+    wait 1s
+    log R.held R.grip count(VRWorldDropGun)
+    expect R.held == none
+}

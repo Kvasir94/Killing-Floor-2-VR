@@ -1,0 +1,39 @@
+# Issue #43: one lost authority reply must not freeze every gun's actions or
+# the pouch. The owner ignores the next magazine-channel reply (netdrop), so
+# the pending request has to expire on the client (KF2VR_MAGAZINE_CHANNEL
+# phase=expired); afterwards a full reload still works and agrees with the
+# server.
+#   python tools/replay/scripted_mp.py --script tools/replay/scripts/mp/43-lost-reply.kfs --candidate <release> --weapons 9mm --clients 1
+setup map=KF-Outpost timeout=240 autoshot=on
+preset advanced
+include ../lib/common.kfs
+include ../lib/mp.kfs
+forbid log /Critical:|Assertion failed/
+
+draw right $weapon
+do ready
+wait 1s
+do agree(R)
+do start-partial(right, left, R)
+mark drop
+netdrop magazine 1
+do remove-mag(right, left, R)
+expect log /KF2VR_MAGAZINE_CHANNEL phase=test-dropped/ since drop
+# The unanswered request lapses instead of holding the hands and pouch.
+wait 12s
+expect log /KF2VR_MAGAZINE_CHANNEL phase=expired/ since drop
+log R.mag_out R.ammo R.reserve reload.step
+shot after-expiry pose
+# Nothing is stuck: finish a reload (from wherever the expiry left the gun)
+# and fire, with owner and server agreeing.
+if R.mag_out == false {
+    do remove-mag(right, left, R)
+}
+do follow-reload(left, R, right)
+expect R.done == true within 3s
+snap R.ammo as loaded
+press right trigger 60ms
+wait 0.4s
+expect R.ammo != @loaded
+do agree(R)
+end

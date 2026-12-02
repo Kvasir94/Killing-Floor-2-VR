@@ -7,6 +7,7 @@ param(
     [string]$InputMesh = '',
     [string]$OutputRoot = '',
     [ValidateRange(10,600)][int]$TimeoutSeconds = 120,
+    [string]$Blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe',
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,7 @@ if ([IO.Path]::GetExtension($InputMesh) -ine '.fbx') { throw 'The installed SDK 
 if (-not (Test-Path -LiteralPath $InputMesh -PathType Leaf)) { throw "Blender FBX is missing: $InputMesh" }
 $watchMesh = Join-Path (Split-Path $InputMesh -Parent) 'VRWristwatch.fbx'
 if (-not (Test-Path -LiteralPath $watchMesh -PathType Leaf)) {
-    $blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+    $blender = $Blender
     if (Test-Path -LiteralPath $blender -PathType Leaf) {
         & $blender --background --python-exit-code 1 --python (Join-Path $projectRoot 'tools/generate_wristwatch.py') -- --fbx $watchMesh
     }
@@ -48,7 +49,7 @@ if ($LASTEXITCODE -ne 0) {
     try {
         try { $propLocked = $propMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $propLocked = $true }
         if (-not $propLocked) { throw 'Another KF2-VR development fixture is active.' }
-        $blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+        $blender = $Blender
         if (-not (Test-Path -LiteralPath $blender -PathType Leaf)) { throw "Blender is required to refresh physical reload props: $blender" }
         $propLogRoot = Join-Path $projectRoot ('build/hand-asset-runs/reload-props-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
         New-Item -ItemType Directory -Path $propLogRoot -Force | Out-Null
@@ -96,7 +97,7 @@ if ($toolStale) {
         if (-not $toolLocked) { throw 'Another KF2-VR asset generation is active.' }
         $toolLogRoot = Join-Path $projectRoot ('build/hand-asset-runs/tool-holograms-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
         New-Item -ItemType Directory -Path $toolLogRoot -Force | Out-Null
-        $toolProcess = Start-Process -FilePath 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' `
+        $toolProcess = Start-Process -FilePath $Blender `
             -ArgumentList ('--background --factory-startup --threads 2 --python-exit-code 1 --python "' + $toolGenerator + '"') `
             -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $toolLogRoot 'stdout.log') -RedirectStandardError (Join-Path $toolLogRoot 'stderr.log')
@@ -147,7 +148,7 @@ if ($hawkReportHash -ne $hawkGeneratorHash -or $hawkModelReportHash -ne $hawkMod
     try {
         try { $hawkLocked = $hawkMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $hawkLocked = $true }
         if (-not $hawkLocked) { throw 'Another KF2-VR development fixture is active.' }
-        $blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+        $blender = $Blender
         & $blender --background --python-exit-code 1 --python $hawkGenerator | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Could not generate the tomahawk prop.' }
     } finally {
@@ -169,7 +170,7 @@ if ($LASTEXITCODE -ne 0) {
         $knifeLogRoot = Join-Path $projectRoot ('build/hand-asset-runs/world-knives-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
         New-Item -ItemType Directory -Path $knifeLogRoot -Force | Out-Null
         $knifeArgs = '--background --factory-startup --threads 2 --python-exit-code 1 --python "' + $knifeGenerator + '" --'
-        $knifeProcess = Start-Process -FilePath 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' `
+        $knifeProcess = Start-Process -FilePath $Blender `
             -ArgumentList $knifeArgs -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $knifeLogRoot 'stdout.log') -RedirectStandardError (Join-Path $knifeLogRoot 'stderr.log')
         $null = $knifeProcess.Handle
@@ -240,7 +241,7 @@ if ($deadboltRig) {
         try {
             try { $iconLocked = $iconMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $iconLocked = $true }
             if (-not $iconLocked) { throw 'Another KF2-VR development fixture is active.' }
-            $blender = 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
+            $blender = $Blender
             if (-not (Test-Path -LiteralPath $blender -PathType Leaf)) { throw "Blender is required to render the Deadbolt icon: $blender" }
             & $blender --background --factory-startup --python-exit-code 1 --python $deadboltIconTool | Out-Null
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $deadboltIcon)) { throw 'Could not render the Deadbolt icon.' }

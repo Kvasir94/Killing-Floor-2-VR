@@ -1,0 +1,50 @@
+# Issue #39: one-way finish strokes (Flamethrower tank latch, Railgun bolt)
+# complete at 70 percent of their travel. The worker strokes the finishing
+# control to 72 percent only and lets go.
+define finish-at-70(gunhand, worker, gun) {
+    do empty($gunhand, $worker, $gun)
+    do start-reload($gunhand, $gun)
+    repeat until $gun.done == true max 24 {
+        if reload.step == pouch {
+            move $worker to reload.target speed 90 tol 6 timeout 6
+            hold $worker grip
+            wait 0.3s
+        }
+        if reload.step == insert {
+            move $worker reload.held to reload.target speed 45 tol 2 timeout 6 align
+            move $worker reload.held to reload.seat speed 25 tol 1 timeout 4 align
+            wait 0.25s
+            release $worker grip
+            wait 0.3s
+        }
+        if reload.step == rack {
+            log reload.step $gun.action
+            move $worker to reload.target speed 60 tol 3 timeout 6
+            hold $worker grip
+            wait 0.1s
+            nudge $worker (1.15, 0, 0) in rack over 0.25s
+            nudge $worker (-1.15, 0, 0) in rack over 0.2s
+            release $worker grip
+            wait 0.3s
+        }
+        if reload.step == action {
+            mark finish
+            log reload.step reload.actions $gun.action $gun.finish_kind $gun.finish_profile
+            # Slow approach: a fast reach can count as a palm press.
+            move $worker to reload.target speed 15 tol 3 timeout 10
+            hold $worker grip
+            wait 0.1s
+            snap $gun.action as start
+            log $gun.action $gun.done reload.step
+            stroke $worker $gun to 0.72 tol 0.01
+            log $gun.action reload.step
+            release $worker grip
+            wait 0.6s
+            shot finished-at-72 pose
+            log $gun.done $gun.action reload.step
+        }
+        wait 0.15s
+    }
+    expect $gun.done == true within 2s
+    log $gun.ammo $gun.reserve
+}

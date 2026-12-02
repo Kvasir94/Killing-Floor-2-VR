@@ -1,0 +1,32 @@
+# Issue #138: punch a Clot to death with bare fists as a Berserker. The kill
+# is credited to the "Bare hands" weapon definition and no missing-weapon
+# attribution warning is logged. (Berserker XP is only logged: see below.)
+setup map=KF-Outpost timeout=150 autoshot=off
+preset advanced
+include ../lib/common.kfs
+forbid log /Critical:|Assertion failed/
+
+perk KFPerk_Berserker
+wait 1s
+log perk
+spawn clot dist 250
+wait 1s
+log count(KFPawn_Monster) nearest(KFPawn_ZedClot_Alpha).health nearest(KFPawn_ZedClot_Alpha).dist
+snap kills.VRWeapDef_BareHands as k0
+snap xp as x0
+log kills.VRWeapDef_BareHands xp kills.xp_match
+mark punch
+repeat until nearest(KFPawn_ZedClot_Alpha).health <= 0 max 8 {
+    do punch(right, nearest(KFPawn_ZedClot_Alpha))
+    log nearest(KFPawn_ZedClot_Alpha).health
+}
+expect nearest(KFPawn_ZedClot_Alpha).health <= 0
+wait 1s
+log perk count(KFPawn_Monster) kills.VRWeapDef_BareHands xp kills.xp_match
+expect kills.VRWeapDef_BareHands > @k0 within 2s
+# Berserker XP is logged above, not checked: a Solo replay is an unranked
+# match (its fixture mutators; KFGameInfo.IsUnrankedGame), so no kill awards
+# XP here, whatever the weapon (#138's closing note, 11-02). XP earning is
+# checked on the dedicated server, which stays ranked.
+forbid log /WeaponDef|no weapon definition/ since punch
+end
