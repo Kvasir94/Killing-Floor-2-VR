@@ -3682,7 +3682,17 @@ simulated function UpdateSpatialHUD()
 {
     HudWeaponMask = int(GetHUDWeapon(0) != None) | (int(GetHUDWeapon(1) != None) << 1);
     if (SpatialHUD == None) return;
-    if (!bPerfInTick) LateHudTime = WorldInfo.RealTimeSeconds;
+    if (!bPerfInTick)
+    {
+        LateHudTime = WorldInfo.RealTimeSeconds;
+        // The frame's final placement updates the HUD again before rendering.
+        if (HandInventory != None && HandInventory.EarlyLatePass())
+        {
+            class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.LATE_EARLY);
+            class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.LATE_EARLY);
+            return;
+        }
+    }
     else if (!class'VRPerfProbe'.default.bLegacyPlacement && WorldInfo.RealTimeSeconds >= LateHudTime
         && WorldInfo.RealTimeSeconds - LateHudTime < 0.1) return;
     class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.HUD);
@@ -4902,6 +4912,7 @@ simulated function PlaceWeapon()
         NativeKeepWorldDepth = int(NativeDepthSupported != 0);
     if (RootBridge == None && HandInventory != None)
     {
+        if (!bPerfInTick) HandInventory.BeginLatePass();
         if (HandInventory.LatePlacementCurrent())
         {
             class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.LATESKIP);

@@ -21,6 +21,12 @@ var transient float PlacedRealTime;
 // rendering is ever drawn, so the simulation tick's passes skip pure visuals
 // while late passes are arriving.
 var transient float LatePlaceTime;
+// Native places from the weapon's SetPosition during the world tick and once
+// more before rendering, and every pass of one frame shares RealTimeSeconds.
+// The final pass is the last one of its frame: the previous frame's pass count
+// tells which index that is, whatever order the two arrive in.
+var transient float LateFrameTime;
+var transient int LateIndex, LateCountPrev;
 var transient vector PlacedLeft, PlacedRight, PlacedHead, PlacedPawn;
 var transient rotator PlacedLeftRot, PlacedRightRot, PlacedBody, PlacedPawnRot;
 // Network clients do not own inventory. Pawn.Weapon is never replicated
@@ -2084,10 +2090,31 @@ function ReleaseWorldGrab(int Hand, optional bool bCancel)
 }
 
 // True when a late placement would repeat this frame's last pass exactly.
+// Called by the root bridge before each native late placement.
+function BeginLatePass()
+{
+    if (LateFrameTime != Bridge.WorldInfo.RealTimeSeconds)
+    {
+        LateCountPrev = LateIndex;
+        LateIndex = 0;
+        LateFrameTime = Bridge.WorldInfo.RealTimeSeconds;
+    }
+    ++LateIndex;
+}
+
+// A late pass that the frame's final pass will overwrite before rendering.
+// When the count changes (an item drawn or stowed), the extra pass draws.
+function bool EarlyLatePass()
+{
+    if (class'VRPerfProbe'.default.bLegacyPlacement || Bridge.bPerfInTick) return false;
+    return LateFrameTime == Bridge.WorldInfo.RealTimeSeconds && LateIndex < LateCountPrev;
+}
+
 function bool TickVisualsRedundant()
 {
     local float Now;
-    if (class'VRPerfProbe'.default.bLegacyPlacement || !Bridge.bPerfInTick) return false;
+    if (class'VRPerfProbe'.default.bLegacyPlacement) return false;
+    if (!Bridge.bPerfInTick) return EarlyLatePass();
     Now = Bridge.WorldInfo.RealTimeSeconds;
     return Now >= LatePlaceTime && Now - LatePlaceTime < 0.1;
 }

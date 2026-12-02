@@ -57,6 +57,7 @@ const HUD_MARKERS = 47;
 const TAIL_SELECT = 48;
 const TAIL_RELOAD = 49;
 const TAIL_OTHER = 50;
+const LATE_EARLY = 51;
 
 var config bool bDisabled;
 // A/B switch for the bound-hand SetFOV(0) that ran on every placement.
@@ -234,7 +235,7 @@ defaultproperties
     Names(48)="Tail.Selectors"
     Names(49)="Tail.ReloadVisuals"
     Names(50)="Tail.Other"
-    Names(51)="Spare51"
+    Names(51)="HUD.EarlyLateSkipped"
     Names(52)="Spare52"
     Names(53)="Spare53"
     Names(54)="Spare54"
