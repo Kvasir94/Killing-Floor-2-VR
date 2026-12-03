@@ -16,7 +16,9 @@ event bool Init(out string OutError)
 event Tick(float DeltaTime)
 {
     Super.Tick(DeltaTime);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.SESSION);
     if (VRSession != None) VRSession.Update(DeltaTime);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.SESSION);
 }
 
 // Console control of VR Training for scripted replays and testers:

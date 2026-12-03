@@ -13,6 +13,22 @@ var KFWeapon PreviousItem[2];
 var KFWeapon InitialGripHoldWeapon[2];
 var KFWeapon CompatibilityWeapon;
 var bool bUpdating, bPlacing, bShuttingDown, bDiagnostic;
+// Inputs of the last completed PlaceAll. Native places again from the
+// weapon's SetPosition and once more before rendering; a pass in the same
+// frame with identical tracking and pawn pose would repeat identical work.
+var transient float PlacedRealTime;
+// Real time of the last native late PlaceAll. Only the last pass before
+// rendering is ever drawn, so the simulation tick's passes skip pure visuals
+// while late passes are arriving.
+var transient float LatePlaceTime;
+// Native places from the weapon's SetPosition during the world tick and once
+// more before rendering, and every pass of one frame shares RealTimeSeconds.
+// The final pass is the last one of its frame: the previous frame's pass count
+// tells which index that is, whatever order the two arrive in.
+var transient float LateFrameTime;
+var transient int LateIndex, LateCountPrev;
+var transient vector PlacedLeft, PlacedRight, PlacedHead, PlacedPawn;
+var transient rotator PlacedLeftRot, PlacedRightRot, PlacedBody, PlacedPawnRot;
 // Network clients do not own inventory. Pawn.Weapon is never replicated
 // (Engine/Classes/Pawn.uc), so each machine sets it from its own
 // InventoryManager. On a client the stock manager stays the only writer and
@@ -1732,6 +1748,7 @@ function Update(float DeltaTime)
     if (bUpdating) return;
     if (!ContextValid()) { Shutdown(); return; }
     bUpdating = true;
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_DROPS);
     if (WorldDrops != None) WorldDrops.Update();
     if (LocalDrops != None) LocalDrops.Update();
     for (DeferredHand = 0; DeferredHand < 2; ++DeferredHand)
@@ -1783,6 +1800,8 @@ function Update(float DeltaTime)
             }
         }
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_DROPS);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_PRE);
     if (WorldRecallWeapon != None && (WorldDrops == None || !WorldDrops.Busy()))
     {
         R = Registry.FindItem(WorldRecallWeapon);
@@ -1835,6 +1854,7 @@ function Update(float DeltaTime)
     ReconcileNetworkWeapon();
     SyncHands();
     Bridge.NativeControlsEnabled = 1;
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_PRE);
     PlaceAll();
     // Late placement may deny support accuracy, but only this simulation step
     // releases ownership. Missing/invalid tracking suspends the contact rather
@@ -1868,9 +1888,12 @@ function Update(float DeltaTime)
     // retaining their saved offsets for a possible future reintroduction.
     if (BodySlots != None)
     { BodySlots.Shutdown(); BodySlots = None; }
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INPUT);
     if (!bDiagnostic) Input.Update(DeltaTime);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INPUT);
     SyncHands();
     PlaceAll();
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_RECOIL);
     if (++Registry.RecoilFrame == MaxInt) Registry.RecoilFrame = 1;
     for (I = 0; I < Registry.Items.Length; ++I)
     {
@@ -1885,8 +1908,14 @@ function Update(float DeltaTime)
             && Healer.ScreenUI.CurrentCharge != Healer.AmmoCount[0])
             Healer.ScreenUI.SetCharge(Healer.AmmoCount[0]);
     }
-    PlaceAll();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_RECOIL);
+    // Recoil integrated above is drawn by native late placement, which runs
+    // before rendering. Placing again here cost a full pass per held item.
+    if (class'VRPerfProbe'.default.bLegacyPlacement) PlaceAll();
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_RECOIL);
     RefreshBodyState();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_RECOIL);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_COMBAT);
     // Contact damage runs once on the simulation tick, never in the shared
     // late-render placement callback or while either hand opens a selector.
     for (I = 0; I < Registry.Items.Length; ++I)
@@ -1898,6 +1927,8 @@ function Update(float DeltaTime)
             if (R.Presenter.PhysicalBash != None) R.Presenter.PhysicalBash.Update();
         }
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_COMBAT);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.INV_TAIL);
     if (HitStop != None) HitStop.Update();
     if (HapticClips != None) HapticClips.Update();
     if (MechanismHaptics != None) MechanismHaptics.Update();
@@ -1924,6 +1955,7 @@ function Update(float DeltaTime)
     FistGuard.Update(Bridge, FreeMask);
     if (PalmShove == None) PalmShove = new(self) class'VRPalmShove';
     PalmShove.Update(Bridge, FreeMask);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.INV_TAIL);
     bUpdating = false;
 }
 
@@ -2057,6 +2089,45 @@ function ReleaseWorldGrab(int Hand, optional bool bCancel)
     else ZedGrab.Release(Hand);
 }
 
+// True when a late placement would repeat this frame's last pass exactly.
+// Called by the root bridge before each native late placement.
+function BeginLatePass()
+{
+    if (LateFrameTime != Bridge.WorldInfo.RealTimeSeconds)
+    {
+        LateCountPrev = LateIndex;
+        LateIndex = 0;
+        LateFrameTime = Bridge.WorldInfo.RealTimeSeconds;
+    }
+    ++LateIndex;
+}
+
+// A late pass that the frame's final pass will overwrite before rendering.
+// When the count changes (an item drawn or stowed), the extra pass draws.
+function bool EarlyLatePass()
+{
+    if (class'VRPerfProbe'.default.bLegacyPlacement || Bridge.bPerfInTick) return false;
+    return LateFrameTime == Bridge.WorldInfo.RealTimeSeconds && LateIndex < LateCountPrev;
+}
+
+function bool TickVisualsRedundant()
+{
+    local float Now;
+    if (class'VRPerfProbe'.default.bLegacyPlacement) return false;
+    if (!Bridge.bPerfInTick) return EarlyLatePass();
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    return Now >= LatePlaceTime && Now - LatePlaceTime < 0.1;
+}
+
+function bool LatePlacementCurrent()
+{
+    if (class'VRPerfProbe'.default.bLegacyPlacement || bPlacing || Registry == None || Registry.Human == None) return false;
+    return PlacedRealTime == Bridge.WorldInfo.RealTimeSeconds
+        && PlacedLeft == Bridge.LeftPosition && PlacedRight == Bridge.RightPosition && PlacedHead == Bridge.HeadPosition
+        && PlacedLeftRot == Bridge.LeftRotation && PlacedRightRot == Bridge.RightRotation && PlacedBody == Bridge.BodyRotation
+        && PlacedPawn == Registry.Human.Location && PlacedPawnRot == Registry.Human.Rotation;
+}
+
 function PlaceAll()
 {
     local int I, Hand, FreeHandCount;
@@ -2071,6 +2142,7 @@ function PlaceAll()
         return;
     }
     bPlacing = true;
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PLACEALL);
     Registry.BeginPoseFrame();
     bActionsAllowed = bDiagnostic || (Input != None && Input.ContextValid());
     SyncHands();
@@ -2083,7 +2155,9 @@ function PlaceAll()
         { R.Presenter.Suspend(); continue; }
         if (R.PrimaryHand < 0 && R.SupportHand < 0) { R.Presenter.Suspend(); continue; }
         R.Presenter.SyncTracking();
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PLACEWEAPON);
         R.Presenter.PlaceWeapon();
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PLACEWEAPON);
         if (R.PrimaryHand >= 0 && R.Presenter.NativeWeaponReady != 0 && bActionsAllowed
             && !IsTransferPending(R.PrimaryHand)
             && (bDiagnostic || !Input.IsSelectorOpen(R.PrimaryHand)))
@@ -2105,6 +2179,7 @@ function PlaceAll()
                 && !R.Item.MySkelMesh.HiddenGame && R.Presenter.RiotShield!=None
                 && R.Presenter.RiotShield.Control!=None && R.Presenter.RiotShield.Control.ControlStrength>0);
     }
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PA_FREE);
     // The root owns every unbound hand, even with Pawn.Weapon == None.
     Bridge.SetLocation(Registry.Human.Location + vect(0,0,1) * Registry.Human.BaseEyeHeight);
     Bridge.SetRotation(Bridge.BodyRotation);
@@ -2175,16 +2250,36 @@ function PlaceAll()
         if (!Bridge.Arms.LightingChannels.Dynamic || Bridge.Arms.LightingChannels.Indoor != Channels.Indoor
             || Bridge.Arms.LightingChannels.Outdoor != Channels.Outdoor) Bridge.Arms.SetLightingChannels(Channels);
     }
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PA_FREE);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PA_ARMS);
     Bridge.Arms.ForceSkelUpdate();
     Bridge.Arms.ForceUpdate(true);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PA_ARMS);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.PA_TAIL);
+    class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_SELECT);
     if (Input != None) Input.PlaceSelectors();
-    if (Input != None && Input.Reloads != None) Input.Reloads.PlaceVisuals();
-    if (Input != None && Input.Reloads != None && Input.Reloads.Secondary != None)
-        Input.Reloads.Secondary.PlaceVisuals();
-    if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
-    if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
-    if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_SELECT);
+    if (!TickVisualsRedundant())
+    {
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_RELOAD);
+        if (Input != None && Input.Reloads != None) Input.Reloads.PlaceVisuals();
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_RELOAD);
+        class'VRPerfProbe'.static.B(class'VRPerfProbe'.const.TAIL_OTHER);
+        if (Input != None && Input.Reloads != None && Input.Reloads.Secondary != None)
+            Input.Reloads.Secondary.PlaceVisuals();
+        if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
+        if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
+        if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
+        class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.TAIL_OTHER);
+    }
     bPlacing = false;
+    if (!Bridge.bPerfInTick) LatePlaceTime = Bridge.WorldInfo.RealTimeSeconds;
+    PlacedRealTime = Bridge.WorldInfo.RealTimeSeconds;
+    PlacedLeft = Bridge.LeftPosition; PlacedRight = Bridge.RightPosition; PlacedHead = Bridge.HeadPosition;
+    PlacedLeftRot = Bridge.LeftRotation; PlacedRightRot = Bridge.RightRotation; PlacedBody = Bridge.BodyRotation;
+    PlacedPawn = Registry.Human.Location; PlacedPawnRot = Registry.Human.Rotation;
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PA_TAIL);
+    class'VRPerfProbe'.static.E(class'VRPerfProbe'.const.PLACEALL);
 }
 
 function RefreshBodyState(optional KFWeapon ExitingWeapon)
