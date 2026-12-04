@@ -142,6 +142,13 @@ var bool bSnapDirty, bReassign;
 var int SnapRebuilds, SnapReassigns;
 // The slots the held item of each hand takes, for the hover test.
 var int HoverMask[2];
+// KF2VR_HOLSTER_STOW diagnostics (WatchStowRelease): the grip state last
+// frame, what TakeRelease answered since the squeeze, and the release edge
+// waiting to be logged (taken at the edge, logged a moment later).
+var int StowGripDown[2];
+var string StowResult[2];
+var float StowNoteAt[2];
+var string StowNote[2];
 // The stock dual family (its KFWeap_DualBase class) each hip last carried,
 // as the dual or one of its VR pair members. The trader turns a pair back
 // into the stock dual and a later draw splits it again; across that the
@@ -865,7 +872,7 @@ function Update(float DeltaTime)
         { RecentHover[H] = OldHover; RecentHoverUntil[H] = Now() + HoverGrace; }
         if (Hover[H] >= 0 && OldHover != Hover[H]) Inventory.Pulse(H);
     }
-    for (H = 0; H < 2; ++H) { WatchItemGrip(H); UpdateTemp(H); UpdateGrenadeRestore(H); UpdateHoverRing(H); }
+    for (H = 0; H < 2; ++H) { WatchItemGrip(H); UpdateTemp(H); UpdateGrenadeRestore(H); UpdateHoverRing(H); WatchStowRelease(H); }
     // A forearm slot's model is posed in PlaceLate, after this frame's hands.
     for (I = 0; I < SLOTS; ++I) if (Anchor(I) == ANCHOR_BODY) UpdateSlotVisual(I);
     if (Placing()) UpdatePlaceVisuals();
@@ -1359,24 +1366,88 @@ function WatchItemGrip(int Hand)
 // the knife or the grenade goes to its holster so that hand can take them.
 function bool TakeRelease(int Hand)
 {
+    local bool Done;
+    local string Why;
+    Done = StowOnRelease(Hand, Why);
+    if (Hand >= 0 && Hand < 2) StowResult[Hand] = Why;
+    return Done;
+}
+
+// TakeRelease itself; Why names the outcome for KF2VR_HOLSTER_STOW.
+function bool StowOnRelease(int Hand, out string Why)
+{
     local int Slot;
     local VRWeaponRuntime R;
-    if (!bInitialized || Hand < 0 || Hand > 1) return false;
+    if (!bInitialized || Hand < 0 || Hand > 1) { Why = "not_ready"; return false; }
     R = Inventory.Registry.GetPrimary(Hand);
-    if (R == None || R.Item.Class == class'KFWeap_SMG_G18') return false;
-    if (HomeOf(R.Item) >= 0) { ReturnFromHand(Hand, R.Item); return true; }
+    if (R == None) { Why = "no_weapon"; return false; }
+    if (R.Item.Class == class'KFWeap_SMG_G18') { Why = "g18"; return false; }
+    if (HomeOf(R.Item) >= 0) { ReturnFromHand(Hand, R.Item); Why = "returned_item"; return true; }
     Slot = ActiveSlot(Hand);
     if (Slot >= 0 && !IsItemSlot(Slot))
     {
-        if (!Compatible(Slot, R.Item)) return false;
-        return StowHeld(Hand, Slot);
+        if (!Compatible(Slot, R.Item)) { Why = "incompatible_slot_" $ Slot; return false; }
+        if (StowHeld(Hand, Slot)) { Why = "stowed_slot_" $ Slot; return true; }
+        Why = "release_refused_slot_" $ Slot;
+        return false;
     }
     if (IsItemSlot(Slot) || (Grenade() != None && Grenade().InGrabZone(Hand)))
     {
         RememberRestore(Hand, R.Item);
-        return StowHeld(Hand, -1);
+        if (StowHeld(Hand, -1)) { Why = "stowed_for_item"; return true; }
+        Why = "release_refused_item";
+        return false;
     }
+    Why = "no_slot";
     return false;
+}
+
+// KF2VR_HOLSTER_STOW: once per grip release of a hand holding a gun within
+// twice a holster's reach: the hand, the gun, the active and nearest slot,
+// the gun's slot mask, hover state, an open selector, and what TakeRelease
+// answered ("not_called" when no release path asked, e.g. a selector open).
+function WatchStowRelease(int H)
+{
+    local int Down, I, Near;
+    local float D, Best;
+    local VRWeaponRuntime R;
+    Down = ((Bridge.NativeValidMask & (1 << H)) != 0 && (Bridge.NativeGripMask & (1 << H)) != 0) ? 1 : 0;
+    if (StowNoteAt[H] > 0 && Now() >= StowNoteAt[H])
+    {
+        `log("KF2VR_HOLSTER_STOW hand=" $ H @ "result=" $ (StowResult[H] != "" ? StowResult[H] : "not_called")
+            @ StowNote[H],,'KF2VR');
+        StowNoteAt[H] = 0;
+    }
+    if (Down == 1) StowResult[H] = "";
+    if (StowGripDown[H] == 1 && Down == 0 && StowNoteAt[H] <= 0
+        && (Bridge.NativeValidMask & (1 << H)) != 0)
+    {
+        R = Inventory.Registry.GetPrimary(H);
+        if (R != None && R.Item != None)
+        {
+            Near = -1; Best = 1000000;
+            for (I = 0; I < SLOTS; ++I)
+            {
+                if (Anchor(I) == H + 1) continue;
+                D = VSize(Bridge.PalmPosition(H) - Positions[I]);
+                if (D < RadiusFor(I) * 2 && D < Best) { Best = D; Near = I; }
+            }
+            if (Near >= 0 || ActiveSlot(H) >= 0)
+            {
+                StowNote[H] = "weapon=" $ R.Item.Class.Name @ "slot=" $ ActiveSlot(H)
+                    @ "nearest=" $ Near @ "dist=" $ (Near >= 0 ? Best : -1.0)
+                    @ "radius=" $ (Near >= 0 ? RadiusFor(Near) : -1.0)
+                    @ "slot_item=" $ ((Near >= 0 && Items[Near] != None) ? string(Items[Near].Class.Name) : "none")
+                    @ "mask=" $ CompatibleMask(R.Item) @ "hover=" $ Hover[H]
+                    @ "recent=" $ RecentHover[H] @ "hover_mask=" $ HoverMask[H]
+                    @ "selector=" $ Inventory.Input.IsSelectorOpen(H) @ "frozen=" $ Frozen()
+                    @ "grip=" $ (Bridge.bToggleGrip ? "toggle" : "hold")
+                    @ "support=" $ R.SupportHand @ "hips=" $ HipName(2) $ "," $ HipName(3);
+                StowNoteAt[H] = Now() + 0.2;
+            }
+        }
+    }
+    StowGripDown[H] = Down;
 }
 
 // Toggle grip at the grenade with something in the hand: free it first (a
