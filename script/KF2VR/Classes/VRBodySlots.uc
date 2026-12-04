@@ -154,6 +154,11 @@ var string StowNote[2];
 // into the stock dual and a later draw splits it again; across that the
 // hip keeps its family instead of taking the starter 9mm.
 var class<KFWeapon> HipFamily[2];
+// A gun the player stowed at a hip by hand (StowHeld) keeps that hip against
+// Reassign (the starter 9mm otherwise gives a hip up to a pair member) until
+// it is taken out, leaves the inventory, or the trader rebuilds the loadout.
+var KFWeapon ManualHip[2];
+var float ManualHipAt[2];
 var bool bWasFrozen;
 // The ring pose and colour last given (ShowRing).
 var vector RingAt[2];
@@ -325,6 +330,7 @@ function UpdateSnapshot()
     // pair's members vanish there and its stock dual comes back a moment later.
     if (Frozen())
     {
+        if (TraderOpen()) { ManualHip[0] = None; ManualHip[1] = None; }
         if (!bWasFrozen) `log("KF2VR holsters: slots frozen (trader or pair conversion)",,'KF2VR');
         bWasFrozen = true;
         return;
@@ -371,9 +377,13 @@ function bool Compatible(int Slot, KFWeapon W)
 
 function bool Frozen()
 {
+    return Inventory.PendingPairConversion != None || TraderOpen();
+}
+
+function bool TraderOpen()
+{
     local KFInventoryManager M;
     local KFGFxMoviePlayer_Manager Menus;
-    if (Inventory.PendingPairConversion != None) return true;
     M = KFInventoryManager(LiveManager());
     if (M != None && M.bServerTraderMenuOpen) return true;
     Menus = Bridge.PC != None ? Bridge.PC.MyGFxManager : None;
@@ -812,6 +822,12 @@ function Reassign()
     for (K = 0; K < SLOTS; ++K)
     {
         I = FillOrder[K];
+        // A hip filled by hand keeps its gun while that gun is still owned.
+        if ((I == 2 || I == 3) && ManualHip[I - 2] != None)
+        {
+            if (Items[I] == ManualHip[I - 2] && Compatible(I, Items[I])) continue;
+            ManualHip[I - 2] = None;
+        }
         if (Items[I] != None && !Compatible(I, Items[I])) Items[I] = None;
         // The starter 9mm never keeps a hip a pair member has no slot for.
         if ((I == 2 || I == 3) && IsStarterPistol(Items[I]) && PairMemberFor(I, false) != None) Items[I] = None;
@@ -854,7 +870,7 @@ function Update(float DeltaTime)
     for (H = 0; H < 2; ++H)
     {
         OldHover = Hover[H]; Hover[H] = -1; Nearest = 1000000;
-        if ((Bridge.NativeValidMask & (1 << H)) == 0 || Inventory.Input.IsSelectorOpen(H) || Placing())
+        if ((Bridge.NativeValidMask & (1 << H)) == 0 || Inventory.Input.SelectorHoldsHand(H) || Placing())
         { RecentHover[H] = -1; continue; }
         R = Inventory.Registry.GetPrimary(H);
         HoverMask[H] = R != None ? CompatibleMask(R.Item) : 0;
@@ -873,6 +889,12 @@ function Update(float DeltaTime)
         if (Hover[H] >= 0 && OldHover != Hover[H]) Inventory.Pulse(H);
     }
     for (H = 0; H < 2; ++H) { WatchItemGrip(H); UpdateTemp(H); UpdateGrenadeRestore(H); UpdateHoverRing(H); WatchStowRelease(H); }
+    // A hand-stowed gun taken out again lets its hip go back to the default.
+    for (I = 0; I < 2; ++I)
+        if (ManualHip[I] != None && Now() > ManualHipAt[I] + 1.0
+            && ((Inventory.Registry.GetPrimary(0) != None && Inventory.Registry.GetPrimary(0).Item == ManualHip[I])
+                || (Inventory.Registry.GetPrimary(1) != None && Inventory.Registry.GetPrimary(1).Item == ManualHip[I])))
+            ManualHip[I] = None;
     // A forearm slot's model is posed in PlaceLate, after this frame's hands.
     for (I = 0; I < SLOTS; ++I) if (Anchor(I) == ANCHOR_BODY) UpdateSlotVisual(I);
     if (Placing()) UpdatePlaceVisuals();
@@ -1249,6 +1271,11 @@ function bool StowHeld(int Hand, int Slot)
         // The slot it left may take another gun.
         bReassign = true;
     }
+    if (Slot == 2 || Slot == 3)
+    {
+        if (ManualHip[3 - Slot] == R.Item) ManualHip[3 - Slot] = None;
+        ManualHip[Slot - 2] = R.Item; ManualHipAt[Slot - 2] = Now();
+    }
     return Inventory.ReleaseHand(Hand);
 }
 
@@ -1440,7 +1467,7 @@ function WatchStowRelease(int H)
                     @ "slot_item=" $ ((Near >= 0 && Items[Near] != None) ? string(Items[Near].Class.Name) : "none")
                     @ "mask=" $ CompatibleMask(R.Item) @ "hover=" $ Hover[H]
                     @ "recent=" $ RecentHover[H] @ "hover_mask=" $ HoverMask[H]
-                    @ "selector=" $ Inventory.Input.IsSelectorOpen(H) @ "frozen=" $ Frozen()
+                    @ "selector=" $ Inventory.Input.SelectorHoldsHand(H) @ "frozen=" $ Frozen()
                     @ "grip=" $ (Bridge.bToggleGrip ? "toggle" : "hold")
                     @ "support=" $ R.SupportHand @ "hips=" $ HipName(2) $ "," $ HipName(3);
                 StowNoteAt[H] = Now() + 0.2;

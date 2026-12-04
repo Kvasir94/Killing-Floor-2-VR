@@ -271,6 +271,13 @@ function bool IsSelectorOpen(int Hand)
     return Hand >= 0 && Hand < 2 && InputState[Hand].bSelectorOpen;
 }
 
+// Whether an open selector has this hand: holsters and Hold release leave
+// such a hand alone.
+function bool SelectorHoldsHand(int Hand)
+{
+    return IsSelectorOpen(Hand);
+}
+
 // A cleared native latch after tracking loss is not itself a release. The
 // bounds also reject NaN, infinities and negative/unavailable analog samples.
 function bool ToggleGripForHand(int Hand)
