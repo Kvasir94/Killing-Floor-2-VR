@@ -948,6 +948,7 @@ function float HandValue(name Key)
         case 'bSightLineConvergence': return int(Hands != None ? Hands.bSightLineConvergence : C.default.bSightLineConvergence);
         case 'bSightPointAim': return int(Hands != None ? Hands.bSightPointAim : C.default.bSightPointAim);
         case 'bWeaponLasers': return int(Hands != None ? Hands.bWeaponLasers : C.default.bWeaponLasers);
+        case 'bClassicWeaponWheel': return int(Hands != None ? Hands.bClassicWeaponWheel : C.default.bClassicWeaponWheel);
         case 'bMeleeHitStop': return int(Hands != None ? Hands.bMeleeHitStop : C.default.bMeleeHitStop);
         case 'bBoxingGloves': return int(Hands != None ? Hands.bBoxingGloves : C.default.bBoxingGloves);
         case 'bSuperStrength': return int(Hands != None ? Hands.bSuperStrength : C.default.bSuperStrength);
@@ -1000,6 +1001,10 @@ function SetHandValue(name Key, float Value)
         case 'bHoldSupportGrip':
             if (Hands != None) Hands.bHoldSupportGrip = Value != 0;
             else C.default.bHoldSupportGrip = Value != 0;
+            break;
+        case 'bClassicWeaponWheel':
+            if (Hands != None) Hands.bClassicWeaponWheel = Value != 0;
+            else C.default.bClassicWeaponWheel = Value != 0;
             break;
         case 'bAllowOtherWeaponPickup':
             if (Hands != None) Hands.bAllowOtherWeaponPickup = Value != 0;
@@ -1377,6 +1382,7 @@ function BuildMenuRows()
         AddRow(4, "PICKUPS & ZED GRABS", MA_Page, PAGE_DROPS);
         AddRow(5, "MELEE", MA_Page, PAGE_MELEE);
         AddRow(6, "GLOW COLORS & LASER", MA_Page, PAGE_GLOW_COLORS);
+        AddRow(7, "WEAPON MENU: " $ (HandValue('bClassicWeaponWheel') != 0 ? "WHEEL" : "GRID"), MA_HandToggle, 0, 1, 'bClassicWeaponWheel');
         AddRow(8, "RESET HANDS & WEAPONS", MA_ResetCategory, PAGE_INTERACTION, 3);
         AddBack(PAGE_INTERACTION);
         break;
@@ -2009,6 +2015,7 @@ function ResetCategory(int Target)
     {
         SetHandValue('bToggleGrip', 1); SetHandValue('bHoldSupportGrip', 1); SetHandValue('bSupportHandCarry', 1);
         SetHandValue('PreferredWeaponHand', 1);
+        SetHandValue('bClassicWeaponWheel', 0);
         SetHandValue('FirearmAimPitchDegrees', -20.6); SetHandValue('FirearmAimYawDegrees', 0); SetHandValue('FirearmAimRollDegrees', 0);
     }
     if (Target == PAGE_DROPS)

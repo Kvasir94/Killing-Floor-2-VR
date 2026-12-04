@@ -75,10 +75,14 @@ and world weapon drops are ON. Other saved preferences override starting default
 
 **Fast equipment reminders**
 
-- Hold that hand's Y/B for 250 ms, then release: its wheel stays open. Point or
-  move the same controller to highlight a sector, squeeze **and release** its
-  trigger to confirm. The stick does not select an icon. Y/B cancels; a trigger
-  click with nothing highlighted also cancels. After closing the turn-hand
+- Hold B (right hand) or Y (left hand) for 250 ms, then release: that hand's
+  weapon grid stays open. A red beam runs from the controller to the panel and
+  a dot marks where it lands; squeeze **and release** that trigger to put the
+  pointed square into that hand. Hold Y and B together for one shared grid with
+  both beams live: each trigger fills its own hand. Y/B cancels; a trigger
+  click with the beam off the panel also cancels. **HANDS & WEAPONS >
+  CUSTOMIZE > WEAPON MENU: WHEEL** brings back the radial wheel described
+  below (point or move the controller to a sector, grip to grab). After closing the turn-hand
   wheel, centre its stick before turning/jumping. Smooth walking remains
   available with the movement-hand wheel open; teleport is blocked while open.
 - Single-tap Y/B recalls that hand's previous item, or opens it if no distinct
@@ -250,8 +254,10 @@ slot to recall. Behavior, tuning and pending acceptance.
 | Y / B pressed with that hand beside the head | Toggle the flashlight (head lamp), whatever either hand holds. The hand must be within 20 UU of the head and not in front of the face, so a raised pistol still quick-swaps; the press never opens the wheel |
 | Empty, free hand: fresh grip squeeze beside the head | Toggle the flashlight using the same temple zone. Release before another toggle; reloads, held items, transfers and body contacts keep their ownership |
 | Y / B, hold 250 ms then release | Open spatial inventory for that same hand; it stays open. The opening hand's stick is idle while it is open; the other stick keeps its locomotion role |
-| Point or move the opening controller toward an icon, then squeeze and release its trigger | Equip into that same hand on release and close the wheel automatically; stick tilt never highlights a sector |
-| Trigger with the hand back at the centre (nothing highlighted), or Y / B while the wheel is open | Cancel |
+| Grid (default): aim the hand's beam at a square, then squeeze and release that hand's trigger | Equip into that same hand on release and close its grid. In a shared Y+B grid a one-hand pick keeps the grid open for the other hand |
+| Grid: trigger with the beam off the panel, or Y / B while it is open | Cancel (a shared grid closes as one menu) |
+| Wheel (WEAPON MENU: WHEEL): point or move the opening controller toward an icon, then grip | Equip into that same hand and close the wheel; stick tilt never highlights a sector |
+| Wheel: trigger with the hand back at the centre (nothing highlighted), or Y / B while the wheel is open | Cancel |
 | Wheel > DROP > DROP (weapon) | Throw that hand's item as the stock pickup a teammate can collect. Stock rules apply: the knife, 9mm backup, welder and VR pair members cannot be dropped |
 | Wheel > DROP > DROP DOSH | Toss one stock wad (stock amount and debit) from that hand's palm forward along its aim; the wheel stays open for repeated tosses |
 | >> sector + trigger click (only with more than eight carried items) | Cycle carried-weapon pages and keep the wheel open |
@@ -270,12 +276,46 @@ slot to recall. Behavior, tuning and pending acceptance.
 
 During play, stock game-menu panels also show **RESUME GAME** in the lower-right corner. Select it with the pointer trigger to return to the match; popups must be finished or cancelled first.
 
+**Weapon grid (default).** Y/B held 250 ms opens a square panel for that
+hand, at the wheel's anchor below (80 UU ahead, 20 UU below eye level, 72 UU
+across), in the wheel's spray-stencil style with its open burst, hover pop and
+collapse. B opens the right hand's grid and only the right beam points; Y the
+left. Holding both, or opening the second while the first is open, makes one
+shared grid with both beams live; any Y/B press, or the non-movement stick
+click, closes it whole. Each open hand's beam runs from its controller along
+its pointing direction (the raw controller aim, without the gun-angle fit) to
+the panel plane; the square under the hit point is that hand's choice. Any hit
+on the panel counts and clamps to the nearest square; a beam that misses the
+panel, or meets it at more than about 80 degrees, chooses nothing. The hit is
+smoothed over 35 ms of real time and a square holds until the hit is 12 px
+(of 768) into its neighbour. Trigger travel above 30% freezes that hand's
+choice and the squares' identities; releasing the trigger confirms into that
+hand. A pick from a hand's own grid closes it; in a shared grid a one-hand
+pick leaves it open so the other hand can still choose. Mixed akimbo is one
+pistol per trigger.
+
+Squares run five across and four down: carried weapons in wheel order, then
+EMPTY HAND, DROP (that hand's gun), DOSH, SHARE GEAR (with world weapon drops
+on), MIC, and the hand calibration pages GUN FIT, PLAYER FIT and MENU POSITION
+(plus PRACTICE and ARMORY while practice runs, SANDBOX while the sandbox does).
+A page opens on the choosing hand exactly as the VR menu opens it (a shared
+grid gives up the other hand); its BACK rows return to the grid. A longer list
+pages: the last square is `>> PAGE n/N`. Each weapon square shows its
+silhouette, name and loaded / reserve ammunition, GROUND or OUT for a dropped
+gun, and an L or R badge when a hand already holds it. Two identical pistols
+(a dual purchase, split or not) share one square cut along its diagonal: the
+top-left triangle shows both pistols and draws one into each hand from either
+trigger (closing the grid); the bottom-right triangle shows one and draws it
+into the trigger's hand. For a stock dual not yet split, the pair stows the
+other hand's item, converts the dual, then fills both hands. Trader, menus, lost tracking and
+calibration pages still close or bypass the grid as they do the wheel.
+
 **TRANSFER / BRACE GRIP: TOGGLE** keeps weapons held after the fingers relax. In
 **HOLD** mode, the wheel acts as a pocket: point to a weapon, then press that hand's grip
 to draw it immediately; release that confirming grip to drop/toss. A grip held
 on wheel entry must first open before confirming. Other draw paths with an
 already open grip stay held until a deliberate squeeze then release.
-The radial is anchored when opened,
+The radial wheel (WEAPON MENU: WHEEL) is anchored when opened,
 80 UU ahead, 20 UU below eye level and 12 UU toward its own side (38 UU when
 both wheels are open, side by side). It follows player translation without
 following hand tremor or head turns. The wheel has at most ten equal sectors:

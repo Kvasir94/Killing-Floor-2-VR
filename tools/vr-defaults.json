@@ -18,6 +18,7 @@
   "WorldDropReturnSeconds": "5.0",
   "bDisableSupportHandAim": "False",
   "bLauncherTriggerOnly": "False",
+  "bClassicWeaponWheel": "False",
   "bBodySlotsEnabled": "False",
   "ActiveControllerFitProfile": "Relaxed",
   "bZedGrabEnabled": "True",

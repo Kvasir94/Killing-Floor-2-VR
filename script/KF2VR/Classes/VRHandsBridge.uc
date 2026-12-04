@@ -391,6 +391,9 @@ var bool bFreeHandPoseNeedsUpdate;
 var float PlacedMuzzleDistance, PlacedRootError;
 var int ReplayCapture;
 var config bool bWeaponLasers;
+// The weapon selector is a square grid aimed by controller rays; True keeps
+// the older radial wheel. Inverted so a missing config line means the grid.
+var config bool bClassicWeaponWheel;
 var VRWeaponLaser WeaponLaser;
 var bool bControlsLogged;
 var int JumpBindIndex, UseBindIndex;
@@ -1382,6 +1385,7 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.bDisableRenderSettingsCache = bDisableRenderSettingsCache;
     To.default.bVRPostProcessAA = bVRPostProcessAA; To.default.bVRScreenEffects = bVRScreenEffects;
     To.default.bWeaponLasers = bWeaponLasers; To.default.bIndependentHands = bIndependentHands;
+    To.default.bClassicWeaponWheel = bClassicWeaponWheel;
     To.default.bToggleGrip = bToggleGrip; To.default.bHoldSupportGrip = bHoldSupportGrip;
     To.default.bSupportHandCarry = bSupportHandCarry; To.default.bBodySlotsEnabled = bBodySlotsEnabled;
     To.default.bDisableSupportHandAim = bDisableSupportHandAim; To.default.bZedGrabEnabled = bZedGrabEnabled;
@@ -1480,6 +1484,7 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.bDisableRenderSettingsCache = default.bDisableRenderSettingsCache;
     To.default.bVRPostProcessAA = default.bVRPostProcessAA;
     To.default.bVRScreenEffects = default.bVRScreenEffects; To.default.bWeaponLasers = default.bWeaponLasers;
+    To.default.bClassicWeaponWheel = default.bClassicWeaponWheel;
     To.default.bIndependentHands = default.bIndependentHands; To.default.bToggleGrip = default.bToggleGrip;
     To.default.bHoldSupportGrip = default.bHoldSupportGrip;
     To.default.bSupportHandCarry = default.bSupportHandCarry;

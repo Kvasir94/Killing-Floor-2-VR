@@ -62,6 +62,56 @@ const OpenSpin = 9102.0;
 // KFWeapon.EInventoryGroup
 const GroupEquipment = 3;
 
+// Square grid, the default selector (VRHandsBridge.bClassicWeaponWheel keeps
+// the wheel above). Each open hand aims a ray from its controller at the panel
+// plane; the square it hits is that hand's choice and its trigger puts it into
+// that same hand. Y and B together share one panel with both rays live.
+struct GridCell
+{
+    var int Kind;      // GridWeapon, GridOpenHand, GridTool, GridSettings
+    var int Choice;    // Choices index, tool id or calibration MenuPage
+    var int Partner;   // the identical second pistol's Choices index, or -1
+    var VRWeaponPair Pair; // the converted pair both pistols belong to
+};
+var array<GridCell> Cells;
+var int GridPage;
+// Per ray hand: hovered slot on this page (-1 none, NextSlot for paging), the
+// half of a split pistol square (0 whole, 1 pair, 2 single), whether the ray
+// is on the panel, and the smoothed panel hit in texture pixels.
+var int GridHover[2], GridHalf[2], GridOnPanel[2];
+var float GridX[2], GridY[2], GridRayTime[2], GridHoverTime[2];
+var int CollapseHand;
+var StaticMeshComponent RayBeamLeft, RayBeamRight;
+var ScriptedTexture RayTexture;
+var MaterialInstanceConstant RayMaterial;
+var bool bRayDrawn;
+const GridWeapon = 0;
+const GridOpenHand = 1;
+const GridTool = 2;
+const GridSettings = 3;
+const GridColumns = 5;
+const GridRows = 4;
+const GridLeft = 14.0;
+const GridTop = 84.0;
+const CellSize = 148.0;
+// Pixels a ray must travel into a neighbouring square (or across a pistol
+// square's diagonal, as a share of its size) before the choice changes.
+const CellHysteresis = 12.0;
+const DiagonalHysteresis = 0.08;
+const NextSlot = -2;
+const ToolDrop = 0;
+const ToolDosh = 1;
+const ToolShare = 2;
+const ToolMic = 3;
+// CommitGrid results: stay open, close this hand's menu (a shared menu stays
+// open for the other hand), close the whole menu.
+const GridKeep = 0;
+const GridCloseHand = 1;
+const GridCloseAll = 2;
+// Ray beam thickness in UU; the beam is the same unlit decal material on the
+// engine cube (256 UU) as the panel itself.
+const BeamWidth = 0.35;
+
 function bool Selectable(KFWeapon W)
 {
     local VRWeaponPair Pair;
@@ -201,7 +251,42 @@ simulated function bool InitializeSelector(VRDualHandInput NewOwner, int HandInd
     Surface.SetTraceBlocking(false, false);
     Surface.SetBlockRigidBody(false);
     SprayTexture = Texture2D(DynamicLoadObject("KF2VRHands.VRHorzineWheelSpray", class'Texture2D', true));
+    // The grid's pointing beams: a solid red tile on the panel's own material.
+    // Without it the panel still shows each ray's dot.
+    RayTexture = ScriptedTexture(class'ScriptedTexture'.static.Create(16, 16, PF_A8R8G8B8, MakeLinearColor(0,0,0,0)));
+    if (RayTexture != None)
+    {
+        RayTexture.TargetGamma = 1.0;
+        RayTexture.Render = RenderRayTexture;
+        RayTexture.bNeedsUpdate = true;
+        RayMaterial = new(self) class'MaterialInstanceConstant';
+        RayMaterial.SetParent(ParentMaterial);
+        RayMaterial.SetTextureParameterValue('Texture_D', RayTexture);
+        RayMaterial.SetVectorParameterValue('Vector_Glow_Color', White);
+        RayMaterial.SetScalarParameterValue('Scalar_Glow_Intensity', 0.5);
+        RayMaterial.SetScalarParameterValue('Scalar_Opacity', 0.85);
+        InitializeBeam(RayBeamLeft);
+        InitializeBeam(RayBeamRight);
+    }
     return true;
+}
+
+simulated function InitializeBeam(StaticMeshComponent Beam)
+{
+    if (Beam == None) return;
+    Beam.SetMaterial(0, RayMaterial);
+    Beam.SetAbsolute(true, true, true);
+    Beam.SetActorCollision(false, false, false);
+    Beam.SetTraceBlocking(false, false);
+    Beam.SetBlockRigidBody(false);
+    Beam.SetHidden(true);
+}
+
+simulated function RenderRayTexture(Canvas C)
+{
+    if (C == None) return;
+    Box(C, 0, 0, 16, 16, MakeColor(SlashRed.R, SlashRed.G, SlashRed.B, 255));
+    bRayDrawn = true;
 }
 
 // Stable slots use exact owned actors in rank, then acquisition, order.
@@ -225,15 +310,33 @@ function OpenSelection()
         + AxisForward * 80 + AxisUp * -20
         + AxisRight * (Hand == 0 ? -12 : 12);
     bSteppedAside = false;
-    if (InputOwner.IsSelectorOpen(1 - Hand))
+    // With the grid, a hand opening while the other hand's grid is open joins
+    // it (see VRDualHandInput.SharedGrid) instead of opening a second panel.
+    if (InputOwner.IsSelectorOpen(1 - Hand) && InputOwner.GridMode()
+        && InputOwner.Selectors[1 - Hand] != None && InputOwner.Selectors[1 - Hand].MenuPage == 0)
+        InputOwner.GridHost = 1 - Hand;
+    else
     {
-        StepAside();
-        if (InputOwner.Selectors[1 - Hand] != None) InputOwner.Selectors[1 - Hand].StepAside();
+        InputOwner.GridHost = Hand;
+        if (InputOwner.IsSelectorOpen(1 - Hand))
+        {
+            StepAside();
+            if (InputOwner.Selectors[1 - Hand] != None) InputOwner.Selectors[1 - Hand].StepAside();
+        }
     }
     MenuPage = 0; Page = Clamp(Page, 0, PageCount() - 1); bUtilities = false; HoverHand = -1; HoverRow = -1;
-    OpenTime = WorldInfo.RealTimeSeconds; HoverTime = 0; CollapseStart = 0;
+    OpenTime = WorldInfo.RealTimeSeconds; HoverTime = 0; CollapseStart = 0; CollapseHand = -1;
+    ResetRay(0); ResetRay(1);
     InputOwner.Grenade.Pulse(Hand, 0.16, 0.03);
-    ReadSelection();
+    if (UsesGrid())
+    {
+        // Joining a grid the other hand already has open: that panel becomes
+        // one shared menu with this hand's ray live on it.
+        if (InputOwner.SharedGrid() && InputOwner.GridHost != Hand && InputOwner.Selectors[InputOwner.GridHost] != None)
+            InputOwner.Selectors[InputOwner.GridHost].ResetRay(Hand);
+        ReadGrid(Hand, false);
+    }
+    else ReadSelection();
 }
 
 // Two open wheels sit side by side, each moved out to 38 UU from the centre.
@@ -633,7 +736,7 @@ simulated function PlaceSelector()
     if (CollapseStart > 0)
     {
         Travel = Square(FClamp((Now - CollapseStart) / CollapseSeconds, 0, 1));
-        Position = VLerp(Position, InputOwner.Bridge.Hands[Hand].Position, Travel);
+        Position = VLerp(Position, InputOwner.Bridge.Hands[(CollapseHand == 0 || CollapseHand == 1) ? CollapseHand : Hand].Position, Travel);
         Size = Lerp(1.0, 0.1, Travel);
         Opacity = 1 - Travel;
     }
@@ -667,12 +770,16 @@ simulated function PlaceSelector()
     bPresented = bDrawn;
     Surface.SetHidden(!bPresented);
     Surface.ForceUpdate(true);
+    PlaceBeam(0, RayBeamLeft);
+    PlaceBeam(1, RayBeamRight);
     LastPlacement = Now;
 }
 
 simulated function HideSelector()
 {
     Surface.SetHidden(true);
+    if (RayBeamLeft != None) RayBeamLeft.SetHidden(true);
+    if (RayBeamRight != None) RayBeamRight.SetHidden(true);
     bPresented = false;
 }
 
@@ -741,7 +848,8 @@ simulated function RenderDisplay(Canvas C)
     Box(C, 0, 0, 768, 768, MakeColor(0,0,0,0));
     if (MenuPage == 0)
     {
-        RenderRadial(C);
+        if (UsesGrid()) RenderGrid(C);
+        else RenderRadial(C);
         bDrawn = true;
         return;
     }
@@ -1013,6 +1121,820 @@ simulated function RenderRadial(Canvas C)
     Text(C, InputOwner.SelectionMessage[Hand], 144, 745, 480, 20, Red);
 }
 
+// ---------------------------------------------------------------------------
+// Square grid
+// ---------------------------------------------------------------------------
+
+simulated function bool UsesGrid()
+{
+    return InputOwner != None && InputOwner.GridMode() && MenuPage == 0;
+}
+
+// A ray is live on this panel for its own hand, and for the other hand while
+// both share this panel. A closed hand never points.
+simulated function bool RayHand(int H)
+{
+    if (InputOwner == None || H < 0 || H > 1 || !InputOwner.IsSelectorOpen(H)) return false;
+    if (H == Hand) return true;
+    return InputOwner.SharedGrid() && InputOwner.GridHost == Hand;
+}
+
+simulated function ResetRay(int H)
+{
+    if (H < 0 || H > 1) return;
+    GridHover[H] = -1; GridHalf[H] = 0; GridOnPanel[H] = 0; GridRayTime[H] = 0;
+    ContentKey = "";
+}
+
+// The controller's own pointing direction, as the wheel cursor read it; the
+// firearm aim correction is left out.
+simulated function vector RayDirection(int H)
+{
+    return vector(H == 0 ? InputOwner.Bridge.LeftRotation : InputOwner.Bridge.RightRotation);
+}
+
+// Settled panel width in UU (the engine cube is 256 UU; see PlaceSelector).
+simulated function float GridPanelSize()
+{
+    return 256.0 * 0.28125;
+}
+
+// Intersects hand H's ray with the settled panel plane (the open burst and the
+// collapse only animate the drawing). PX/PY are texture pixels and may lie
+// outside the panel; false when the ray is near parallel to the plane, points
+// away from it, or starts beyond it.
+simulated function bool RayPlaneHit(int H, out vector Hit, out float PX, out float PY)
+{
+    local vector Origin, Direction, Center;
+    local float Facing, Distance, Scale;
+    if (InputOwner == None || InputOwner.Bridge == None || InputOwner.Bridge.Human == None) return false;
+    Origin = InputOwner.Bridge.Hands[H].Position;
+    Direction = RayDirection(H);
+    Center = InputOwner.Bridge.Human.Location + AnchorOffset;
+    Facing = Direction dot AxisForward;
+    // Within about 80 degrees of the panel normal; flatter rays skate along it.
+    if (Facing < 0.17) return false;
+    Distance = ((Center - Origin) dot AxisForward) / Facing;
+    if (Distance <= 0 || Distance > 1000) return false;
+    Hit = Origin + Direction * Distance;
+    Scale = 768.0 / GridPanelSize();
+    PX = 384 + ((Hit - Center) dot AxisRight) * Scale;
+    PY = 384 - ((Hit - Center) dot AxisUp) * Scale;
+    return true;
+}
+
+simulated function float SlotLeft(int Slot) { return GridLeft + (Slot % GridColumns) * CellSize; }
+simulated function float SlotTop(int Slot) { return GridTop + (Slot / GridColumns) * CellSize; }
+simulated function bool GridPaged() { return Cells.Length > GridColumns * GridRows; }
+simulated function int CellsPerPage() { return GridPaged() ? GridColumns * GridRows - 1 : GridColumns * GridRows; }
+simulated function int GridPageCount() { return Max(1, (Cells.Length + CellsPerPage() - 1) / CellsPerPage()); }
+
+// Cell index shown in a slot of the current page, NextSlot for the paging
+// square (the last slot of every page of a long inventory), -1 when empty.
+simulated function int SlotCell(int Slot)
+{
+    local int Index;
+    if (Slot < 0 || Slot >= GridColumns * GridRows) return -1;
+    if (GridPaged() && Slot == GridColumns * GridRows - 1) return NextSlot;
+    Index = GridPage * CellsPerPage() + Slot;
+    return Index < Cells.Length ? Index : -1;
+}
+
+// Weapons first in wheel order (two identical pistols share one split
+// square), then EMPTY HAND, the wheel's tools, and the calibration pages the
+// VR menu otherwise opens on the hands.
+function BuildCells()
+{
+    local GridCell Cell;
+    local array<int> Used;
+    local int I, J;
+    local KFWeapon W;
+    local VRWeaponPair Pair;
+    local VRCalibrationPanel Panel;
+    Cells.Length = 0;
+    Used.Length = Choices.Length;
+    for (I = 0; I < Choices.Length; ++I)
+    {
+        if (Used[I] != 0) continue;
+        Used[I] = 1;
+        Cell.Kind = GridWeapon; Cell.Choice = I; Cell.Partner = -1; Cell.Pair = None;
+        W = Choices[I].Item;
+        Pair = class'VRWeaponPair'.static.ForMember(W);
+        if (Pair != None && (Pair.PairState != 2 || Pair.Members[0] == None || Pair.Members[1] == None)) Pair = None;
+        for (J = I + 1; J < Choices.Length && Cell.Partner < 0; ++J)
+        {
+            if (Used[J] != 0) continue;
+            if (Pair != None)
+            {
+                if ((Pair.Members[0] == W && Choices[J].Item == Pair.Members[1])
+                    || (Pair.Members[1] == W && Choices[J].Item == Pair.Members[0])) Cell.Partner = J;
+            }
+            else if (Choices[J].Item == W && Choices[J].StockMember != Choices[I].StockMember) Cell.Partner = J;
+        }
+        if (Cell.Partner >= 0) { Used[Cell.Partner] = 1; Cell.Pair = Pair; }
+        Cells.AddItem(Cell);
+    }
+    Cell.Partner = -1; Cell.Pair = None;
+    Cell.Kind = GridOpenHand; Cell.Choice = 0; Cells.AddItem(Cell);
+    Cell.Kind = GridTool;
+    Cell.Choice = ToolDrop; Cells.AddItem(Cell);
+    Cell.Choice = ToolDosh; Cells.AddItem(Cell);
+    if (class'VRWorldWeaponPolicy'.static.Enabled() && InputOwner.Bridge.bWorldWeaponDrops)
+    { Cell.Choice = ToolShare; Cells.AddItem(Cell); }
+    Cell.Choice = ToolMic; Cells.AddItem(Cell);
+    Panel = InputOwner.Bridge.CalibrationPanel;
+    if (Panel == None) return;
+    Cell.Kind = GridSettings;
+    Cell.Choice = 1; Cells.AddItem(Cell);
+    Cell.Choice = 2; Cells.AddItem(Cell);
+    Cell.Choice = 3; Cells.AddItem(Cell);
+    // Practice and its armory only while a practice range is running; the
+    // VR menu starts practice, since that pauses waves and enables cheats.
+    if (Panel.Practice() != None || InputOwner.Bridge.NetworkPracticeActive())
+    {
+        Cell.Choice = 4; Cells.AddItem(Cell);
+        Cell.Choice = 5; Cells.AddItem(Cell);
+    }
+    if (Panel.SandboxActive()) { Cell.Choice = 10; Cells.AddItem(Cell); }
+}
+
+simulated function string SettingsTitle(int CalibrationPage)
+{
+    switch (CalibrationPage)
+    {
+    case 1: return "GUN FIT";
+    case 2: return "PLAYER FIT";
+    case 3: return "MENU POSITION";
+    case 4: return "PRACTICE";
+    case 5: return "ARMORY";
+    case 10: return "SANDBOX";
+    }
+    return "SETTINGS";
+}
+
+// The exact owned actor behind a choice, or None once it is gone.
+simulated function KFWeapon GridItem(int ChoiceAt)
+{
+    local KFWeapon W;
+    if (ChoiceAt < 0 || ChoiceAt >= Choices.Length) return None;
+    W = Choices[ChoiceAt].Item;
+    return (W != None && !W.bDeleteMe && Selectable(W)) ? W : None;
+}
+
+simulated function int HeldHand(KFWeapon W)
+{
+    local VRWeaponRuntime R;
+    if (W == None) return -1;
+    R = InputOwner.Inventory.Registry.FindItem(W);
+    if (R == None) return -1;
+    if (R.PrimaryHand >= 0) return R.PrimaryHand;
+    return R.SupportHand;
+}
+
+simulated function string HeldMark(KFWeapon W)
+{
+    local int H;
+    H = HeldHand(W);
+    if (H == 0) return "L";
+    if (H == 1) return "R";
+    return "";
+}
+
+// One pistol of a split square for hand H: the one it already holds, else
+// one the other hand does not hold.
+simulated function int SingleChoice(GridCell Cell, int H)
+{
+    local KFWeapon A, B;
+    if (Cell.Partner < 0) return Cell.Choice;
+    A = Choices[Cell.Choice].Item; B = Choices[Cell.Partner].Item;
+    if (HeldHand(A) == H) return Cell.Choice;
+    if (HeldHand(B) == H) return Cell.Partner;
+    if (HeldHand(A) < 0) return Cell.Choice;
+    if (HeldHand(B) < 0) return Cell.Partner;
+    return Cell.Choice;
+}
+
+simulated function string WeaponName(KFWeapon W, bool bSingle)
+{
+    local VRWeaponPair Pair;
+    local KFWeap_DualBase Dual;
+    if (W == None) return "--";
+    Pair = class'VRWeaponPair'.static.ForMember(W);
+    if (Pair != None && Pair.StockItem != None && Pair.StockItem.SingleClass != None)
+        return Pair.StockItem.SingleClass.default.ItemName;
+    Dual = KFWeap_DualBase(W);
+    if (bSingle && Dual != None && Dual.SingleClass != None) return Dual.SingleClass.default.ItemName;
+    return W.GetHumanReadableName();
+}
+
+simulated function Texture2D WeaponIcon(KFWeapon W)
+{
+    local KFWeap_DualBase Dual;
+    if (W == None) return None;
+    Dual = KFWeap_DualBase(W);
+    if (Dual != None && Dual.SingleClass != None) return Dual.SingleClass.default.WeaponSelectTexture;
+    return W.WeaponSelectTexture;
+}
+
+simulated function string AmmoLine(KFWeapon W)
+{
+    local color Fill;
+    if (W == None || !InputOwner.Inventory.Registry.IsOwned(W)) return "";
+    if (KFWeap_HealerBase(W) != None)
+        return W.MagazineCapacity[0] > 0 ? "CHARGE " $ (100 * Max(W.AmmoCount[0], 0) / W.MagazineCapacity[0]) $ "%" : "";
+    if (!W.UsesAmmo()) return "";
+    if (AmmoShare(W, Fill) == 0) return "EMPTY";
+    return LoadedLabel(W) $ " / " $ W.GetSpareAmmoForHUD();
+}
+
+simulated function string PairAmmoLine(GridCell Cell)
+{
+    local KFWeapon A, B;
+    if (Cell.Pair == None) return AmmoLine(Choices[Cell.Choice].Item);
+    A = Cell.Pair.Members[0]; B = Cell.Pair.Members[1];
+    if (A == None || B == None) return "";
+    return string(Max(A.AmmoCount[0], 0) + Max(B.AmmoCount[0], 0)) $ " / " $ Cell.Pair.SharedReserve();
+}
+
+simulated function string ToolTitle(int Tool)
+{
+    switch (Tool)
+    {
+    case ToolDrop: return "DROP";
+    case ToolDosh: return "DOSH";
+    case ToolShare: return "SHARE GEAR";
+    }
+    return "MIC";
+}
+
+simulated function string ToolDetail(int Tool, int H)
+{
+    local KFWeapon W;
+    switch (Tool)
+    {
+    case ToolDrop:
+        if (H >= 0) W = InputOwner.DroppableWeapon(H);
+        return W != None ? W.GetHumanReadableName() : "HELD GUN";
+    case ToolDosh: return InputOwner.HasDosh() ? "TOSS ONE" : "NONE";
+    case ToolShare: return "PICKUP: " $ (InputOwner.Bridge.bAllowOtherWeaponPickup ? "ON" : "OFF");
+    }
+    return class'VRPlayerAudio'.static.MicLabel();
+}
+
+simulated function string DropLabelFor(int H)
+{
+    local KFWeapon W;
+    W = InputOwner.DroppableWeapon(H);
+    if (W != None) return "DROP" @ W.GetHumanReadableName();
+    return "DROP: NOTHING DROPPABLE";
+}
+
+// What hand H's trigger would do, for the panel's header.
+simulated function string GridLabel(int H)
+{
+    local int Index;
+    local GridCell Cell;
+    local KFWeapon W;
+    if (GridHover[H] == NextSlot) return "NEXT PAGE (" $ ((GridPage + 1) % GridPageCount() + 1) $ " OF " $ GridPageCount() $ ")";
+    Index = SlotCell(GridHover[H]);
+    if (Index < 0) return "";
+    Cell = Cells[Index];
+    if (Cell.Kind == GridOpenHand) return "EMPTY HAND";
+    if (Cell.Kind == GridTool)
+    {
+        if (Cell.Choice == ToolDrop) return DropLabelFor(H);
+        if (Cell.Choice == ToolDosh) return InputOwner.HasDosh() ? "DROP DOSH" : "DROP DOSH: NONE";
+        if (Cell.Choice == ToolShare) return "SHARE GEAR: " $ (InputOwner.Bridge.bAllowOtherWeaponPickup ? "ON" : "OFF");
+        return "MIC: " $ class'VRPlayerAudio'.static.MicLabel();
+    }
+    if (Cell.Kind == GridSettings) return SettingsTitle(Cell.Choice);
+    if (Cell.Partner >= 0 && GridHalf[H] == 1) return "PAIR:" @ WeaponName(Choices[Cell.Choice].Item, true);
+    W = GridItem(Cell.Partner >= 0 ? SingleChoice(Cell, H) : Cell.Choice);
+    if (W == None) return "--";
+    if (!Available(W, H)) return "OCCUPIED:" @ WeaponName(W, Cell.Partner >= 0);
+    return WeaponName(W, Cell.Partner >= 0);
+}
+
+simulated function string GridDetail(int H)
+{
+    local int Index;
+    local GridCell Cell;
+    Index = SlotCell(GridHover[H]);
+    if (Index < 0 || Cells[Index].Kind != GridWeapon) return "";
+    Cell = Cells[Index];
+    if (Cell.Partner >= 0 && GridHalf[H] == 1) return PairAmmoLine(Cell);
+    return AmmoLine(GridItem(Cell.Partner >= 0 ? SingleChoice(Cell, H) : Cell.Choice));
+}
+
+// An armed squeeze holds that hand's choice, and the square identities it
+// refers to, until the click resolves (the wheel's confirmation freeze).
+function bool RayFrozen(int H)
+{
+    local float Value;
+    if (!RayHand(H)) return false;
+    if (InputOwner.InputState[H].bSelectorConfirmPending) return true;
+    Value = H == 0 ? InputOwner.Bridge.LeftTriggerValue : InputOwner.Bridge.RightTriggerValue;
+    return InputOwner.InputState[H].bSelectorTriggerArmed && Value > 0.3;
+}
+
+// Simulation tick only, once per hand whose ray is on this panel.
+function ReadGrid(int H, bool bHoldCursor)
+{
+    local int OldSlot, OldHalf, Other;
+    if (!bHoldCursor && !RayFrozen(0) && !RayFrozen(1)) { RefreshChoices(); BuildCells(); }
+    else if (Cells.Length == 0) BuildCells();
+    GridPage = Clamp(GridPage, 0, GridPageCount() - 1);
+    for (Other = 0; Other < 2; ++Other)
+        if (!RayHand(Other) && (GridHover[Other] != -1 || GridOnPanel[Other] != 0)) ResetRay(Other);
+    if (H >= 0 && H < 2 && RayHand(H) && !bHoldCursor)
+    {
+        OldSlot = GridHover[H]; OldHalf = GridHalf[H];
+        UpdateRay(H);
+        if (GridHover[H] != -1 && (GridHover[H] != OldSlot || GridHalf[H] != OldHalf))
+        {
+            InputOwner.Grenade.Pulse(H, 0.08, 0.018);
+            HoverTime = WorldInfo.RealTimeSeconds;
+            GridHoverTime[H] = HoverTime;
+        }
+    }
+    UpdateGridKey();
+}
+
+function UpdateRay(int H)
+{
+    local vector Hit;
+    local float PX, PY, Now, Alpha, LX, LY, Sum;
+    local int Slot, Old, OldHalf, Index;
+    Now = WorldInfo.RealTimeSeconds;
+    if (!RayPlaneHit(H, Hit, PX, PY) || PX < 0 || PX > 768 || PY < 0 || PY > 768)
+    {
+        // Off the panel: no choice, and a trigger click cancels.
+        GridOnPanel[H] = 0; GridHover[H] = -1; GridHalf[H] = 0; GridRayTime[H] = 0;
+        return;
+    }
+    // Smoothed like the wheel cursor (35 ms, real time) so tremor cannot
+    // step across a border.
+    Alpha = (GridOnPanel[H] != 0 && GridRayTime[H] > 0)
+        ? 1.0 - Exp(-FMax(0, Now - GridRayTime[H]) / CursorSmoothing) : 1.0;
+    GridX[H] += (PX - GridX[H]) * Alpha; GridY[H] += (PY - GridY[H]) * Alpha;
+    GridRayTime[H] = Now; GridOnPanel[H] = 1;
+    // Anywhere on the panel counts: the header and borders clamp to the
+    // nearest square.
+    PX = FClamp(GridX[H], GridLeft, GridLeft + GridColumns * CellSize - 1);
+    PY = FClamp(GridY[H], GridTop, GridTop + GridRows * CellSize - 1);
+    Old = GridHover[H]; OldHalf = GridHalf[H];
+    if (Old == NextSlot) Old = GridColumns * GridRows - 1;
+    if (Old >= 0 && PX >= SlotLeft(Old) - CellHysteresis && PX < SlotLeft(Old) + CellSize + CellHysteresis
+        && PY >= SlotTop(Old) - CellHysteresis && PY < SlotTop(Old) + CellSize + CellHysteresis)
+        Slot = Old;
+    else Slot = Clamp(int((PY - GridTop) / CellSize), 0, GridRows - 1) * GridColumns
+        + Clamp(int((PX - GridLeft) / CellSize), 0, GridColumns - 1);
+    Index = SlotCell(Slot);
+    GridHalf[H] = 0;
+    if (Index == -1) { GridHover[H] = -1; return; }
+    if (Index == NextSlot) { GridHover[H] = NextSlot; return; }
+    GridHover[H] = Slot;
+    if (Cells[Index].Kind == GridWeapon && Cells[Index].Partner >= 0)
+    {
+        // Split along the top-right to bottom-left diagonal: the top-left
+        // triangle is the pair, the bottom-right one a single pistol.
+        LX = FClamp((PX - SlotLeft(Slot)) / CellSize, 0, 1);
+        LY = FClamp((PY - SlotTop(Slot)) / CellSize, 0, 1);
+        Sum = LX + LY;
+        GridHalf[H] = Sum < 1 ? 1 : 2;
+        if (Slot == Old && OldHalf > 0 && Abs(Sum - 1) < DiagonalHysteresis) GridHalf[H] = OldHalf;
+    }
+}
+
+function UpdateGridKey()
+{
+    local string NewKey;
+    local int I, H;
+    local KFWeapon W;
+    local Texture2D Icon;
+    NewKey = "G" @ GridPage @ Cells.Length @ Choices.Length @ InputOwner.HasDosh()
+        @ (class'VRWorldWeaponPolicy'.static.Enabled() && InputOwner.Bridge.bWorldWeaponDrops)
+        @ InputOwner.Bridge.bAllowOtherWeaponPickup @ class'VRPlayerAudio'.static.MicLabel()
+        @ InputOwner.Inventory.Registry.HandRevision[0] @ InputOwner.Inventory.Registry.HandRevision[1];
+    for (H = 0; H < 2; ++H)
+    {
+        NewKey @= RayHand(H) @ GridHover[H] @ GridHalf[H] @ GridOnPanel[H] @ InputOwner.SelectionMessage[H];
+        // The pointing dot redraws in 4 px steps.
+        if (GridOnPanel[H] != 0) NewKey @= int(GridX[H] / 4) @ int(GridY[H] / 4);
+    }
+    for (I = 0; I < Cells.Length; ++I)
+        NewKey @= Cells[I].Kind $ ":" $ Cells[I].Choice $ ":" $ Cells[I].Partner $ ":" $ string(Cells[I].Pair);
+    // Ammunition, location and async icon content redraw an open panel too.
+    for (I = 0; I < Choices.Length; ++I)
+    {
+        W = Choices[I].Item;
+        NewKey @= string(W);
+        if (W == None) continue;
+        NewKey @= W.GetTotalAmmoAmount(0) @ W.AmmoCount[0] @ LocationLabel(W) @ HeldMark(W) @ W.WeaponContentLoaded;
+        Icon = WeaponIcon(W);
+        NewKey @= string(Icon);
+        if (Icon != None) NewKey @= Icon.SizeX @ Icon.SizeY @ Icon.ResidentMips;
+    }
+    for (I = 0; I < Cells.Length; ++I)
+        if (Cells[I].Pair != None) NewKey @= Cells[I].Pair.Revision @ Cells[I].Pair.TotalRounds() @ Cells[I].Pair.SharedReserve();
+    if (ContentKey != NewKey) { ContentKey = NewKey; Display.bNeedsUpdate = true; }
+}
+
+// Hand H's trigger click. The result tells VRDualHandInput.ConfirmSelector
+// whether to keep the menu, close this hand's, or close the whole menu.
+function int CommitGrid(int H)
+{
+    local int Slot, Index, Target;
+    local GridCell Cell;
+    local VRHandSelector Selector;
+    if (H < 0 || H > 1 || !RayHand(H)) return GridKeep;
+    Slot = GridHover[H];
+    if (Slot == NextSlot)
+    {
+        GridPage = (GridPage + 1) % GridPageCount();
+        ResetRay(0); ResetRay(1);
+        InputOwner.Inventory.Pulse(H);
+        return GridKeep;
+    }
+    // Off the panel cancels, as the wheel's centre does; an empty square on it
+    // does nothing.
+    if (Slot < 0) return GridOnPanel[H] != 0 ? GridKeep : GridCloseAll;
+    Index = SlotCell(Slot);
+    if (Index < 0) return GridKeep;
+    Cell = Cells[Index];
+    if (Cell.Kind == GridOpenHand) return GridDraw(H, None, -1);
+    if (Cell.Kind == GridTool) return CommitTool(H, Cell.Choice);
+    if (Cell.Kind == GridSettings)
+    {
+        // The page opens on the choosing hand's own selector, as the VR menu
+        // opens it; a shared menu gives up the other hand.
+        Selector = InputOwner.Selectors[H];
+        if (Selector == None) return GridKeep;
+        if (InputOwner.SharedGrid()) InputOwner.CloseSelector(1 - H);
+        Selector.EnterPage(Cell.Choice);
+        InputOwner.ModeFeedback(H, true);
+        return GridKeep;
+    }
+    if (Cell.Partner >= 0 && GridHalf[H] == 1) return GridPair(H, Cell);
+    Target = Cell.Partner >= 0 ? SingleChoice(Cell, H) : Cell.Choice;
+    return GridDraw(H, GridItem(Target), Target);
+}
+
+// A calibration page in place of the grid, measured from the hand's pose now.
+function EnterPage(int NewPage)
+{
+    OpeningHandPosition = InputOwner.Bridge.Hands[Hand].Position - InputOwner.Bridge.Human.Location;
+    OpeningAim = RawAim();
+    MenuPage = NewPage; bUtilities = false; HoverHand = -1; HoverRow = -1;
+    OpenTime = WorldInfo.RealTimeSeconds; HoverTime = 0; CollapseStart = 0;
+    ContentKey = "";
+    InputOwner.Bridge.Hands[Hand].bTriggerArmed = false;
+}
+
+function int CommitTool(int H, int Tool)
+{
+    if (Tool == ToolDrop) return InputOwner.DropHeldWeapon(H) ? GridCloseHand : GridKeep;
+    // Stays open so repeated clicks toss more, like tapping stock B.
+    if (Tool == ToolDosh) { InputOwner.TossDosh(H); return GridKeep; }
+    if (Tool == ToolShare)
+    {
+        InputOwner.Bridge.bAllowOtherWeaponPickup = !InputOwner.Bridge.bAllowOtherWeaponPickup;
+        InputOwner.Bridge.SavePreferences();
+        InputOwner.ModeFeedback(H, true);
+        ContentKey = "";
+        return GridKeep;
+    }
+    class'VRPlayerAudio'.static.ToggleMute(InputOwner.Bridge.PC);
+    ContentKey = "";
+    return GridKeep;
+}
+
+function RefuseGrid(int H, string Message)
+{
+    InputOwner.SelectionMessage[H] = Message;
+    InputOwner.ModeFeedback(H, false);
+}
+
+// One item (or None for EMPTY HAND) into hand H, with the wheel's checks.
+function int GridDraw(int H, KFWeapon W, int ChoiceAt)
+{
+    if (ChoiceAt >= 0 && W == None) { RefuseGrid(H, "ITEM GONE"); return GridKeep; }
+    // Never silently substitute the other pistol when this one is occupied.
+    if (W != None && !Available(W, H)) { RefuseGrid(H, "OTHER HAND HOLDS IT"); return GridKeep; }
+    if (W != None && !InputOwner.Inventory.CanDraw(W)
+        && class'VRWeaponPair'.static.MemberClassFor(KFWeap_DualBase(W)) == None)
+    { RefuseGrid(H, "ITEM NOT READY"); return GridKeep; }
+    if (!InputOwner.Inventory.Draw(H, W, W != None && KFWeap_DualBase(W) != None && ChoiceAt >= 0,
+        ChoiceAt >= 0 ? Choices[ChoiceAt].StockMember : 0))
+    { RefuseGrid(H, "DRAW REFUSED"); return GridKeep; }
+    InputOwner.SelectionMessage[H] = "";
+    InputOwner.Bridge.Hands[H].bTriggerArmed = false;
+    InputOwner.InputState[H].bUpperArmed = false;
+    InputOwner.RefreshWeapon(H);
+    InputOwner.Inventory.PlaceAll();
+    InputOwner.ModeFeedback(H, true);
+    return GridCloseHand;
+}
+
+// The pair triangle: one pistol in each hand, whichever trigger chose it.
+// Each goes through the same single draw as picking it with that hand.
+function int GridPair(int H, GridCell Cell)
+{
+    local KFWeapon First, Second, W;
+    local int FirstChoice, SecondChoice, Swap;
+    local bool FirstDrawn, SecondDrawn;
+    if ((InputOwner.Bridge.NativeValidMask & (1 << (1 - H))) == 0) { RefuseGrid(H, "OTHER HAND NOT TRACKED"); return GridKeep; }
+    if (Cell.Pair == None)
+    {
+        // A stock dual not yet split: its conversion draws one member into
+        // this hand and the other into the other hand once that hand is empty.
+        W = GridItem(Cell.Choice);
+        if (W == None) { RefuseGrid(H, "ITEM GONE"); return GridKeep; }
+        if ((InputOwner.Inventory.Registry.GetPrimary(1 - H) != None || InputOwner.Inventory.Registry.GetSupport(1 - H) != None)
+            && !InputOwner.Inventory.ReleaseHand(1 - H))
+        { RefuseGrid(H, "OTHER HAND IS BUSY"); return GridKeep; }
+        if (!InputOwner.Inventory.Draw(H, W, false, 0)) { RefuseGrid(H, "DRAW REFUSED"); return GridKeep; }
+        FinishPair(H);
+        return GridCloseAll;
+    }
+    FirstChoice = Cell.Choice; SecondChoice = Cell.Partner;
+    // Keep a pistol in the hand that already holds it.
+    if (HeldHand(Choices[FirstChoice].Item) == 1 - H || HeldHand(Choices[SecondChoice].Item) == H)
+    { Swap = FirstChoice; FirstChoice = SecondChoice; SecondChoice = Swap; }
+    First = GridItem(FirstChoice); Second = GridItem(SecondChoice);
+    if (First == None || Second == None) { RefuseGrid(H, "ITEM GONE"); return GridKeep; }
+    if (!Available(First, H) || !Available(Second, 1 - H)) { RefuseGrid(H, "PAIR: A PISTOL IS BUSY"); return GridKeep; }
+    FirstDrawn = InputOwner.Inventory.Draw(H, First, false, 0);
+    SecondDrawn = InputOwner.Inventory.Draw(1 - H, Second, false, 0);
+    if (!FirstDrawn && !SecondDrawn) { RefuseGrid(H, "PAIR NOT READY"); return GridKeep; }
+    FinishPair(H);
+    if (!FirstDrawn || !SecondDrawn) InputOwner.SelectionMessage[H] = "ONE PISTOL NOT READY";
+    return GridCloseAll;
+}
+
+function FinishPair(int H)
+{
+    InputOwner.SelectionMessage[0] = ""; InputOwner.SelectionMessage[1] = "";
+    InputOwner.Bridge.Hands[0].bTriggerArmed = false; InputOwner.Bridge.Hands[1].bTriggerArmed = false;
+    InputOwner.InputState[H].bUpperArmed = false;
+    InputOwner.RefreshWeapon(0); InputOwner.RefreshWeapon(1);
+    InputOwner.Inventory.PlaceAll();
+    InputOwner.ModeFeedback(0, true); InputOwner.ModeFeedback(1, true);
+}
+
+// Presentation only: the beam from hand H to the panel plane, or a short stub
+// when it points away from it.
+simulated function PlaceBeam(int H, StaticMeshComponent Beam)
+{
+    local vector Origin, Direction, Hit, Scale3D;
+    local float PX, PY, Length;
+    if (Beam == None) return;
+    if (RayMaterial == None || !UsesGrid() || CollapseStart > 0 || !RayHand(H)
+        || (InputOwner.Bridge.NativeValidMask & (1 << H)) == 0)
+    { Beam.SetHidden(true); return; }
+    if (!bRayDrawn && RayTexture != None) RayTexture.bNeedsUpdate = true;
+    Origin = InputOwner.Bridge.Hands[H].Position;
+    Direction = RayDirection(H);
+    Length = 30;
+    if (RayPlaneHit(H, Hit, PX, PY)) Length = FClamp(VSize(Hit - Origin), 1, 300);
+    Beam.SetTranslation(Origin + Direction * Length * 0.5);
+    Beam.SetRotation(rotator(Direction));
+    Scale3D.X = Length / 256.0;
+    Scale3D.Y = BeamWidth / 256.0;
+    Scale3D.Z = Scale3D.Y;
+    Beam.SetScale3D(Scale3D);
+    Beam.SetHidden(false);
+    Beam.ForceUpdate(true);
+}
+
+simulated function Frame(Canvas C, float X, float Y, float Width, float Height, float Thickness, color Tint)
+{
+    Box(C, X, Y, Width, Thickness, Tint);
+    Box(C, X, Y + Height - Thickness, Width, Thickness, Tint);
+    Box(C, X, Y, Thickness, Height, Tint);
+    Box(C, X + Width - Thickness, Y, Thickness, Height, Tint);
+}
+
+// A weapon silhouette fitted inside Width x MaxHeight around (X, Y), drawn as
+// the wheel draws it.
+simulated function GridIcon(Canvas C, Texture2D Icon, float X, float Y, float Width, float MaxHeight, color Tint)
+{
+    local float Height;
+    if (Icon == None || Icon.SizeX <= 0 || Icon.SizeY <= 0) return;
+    Height = Width * float(Icon.SizeY) / FMax(1, Icon.SizeX);
+    if (Height > MaxHeight) { Width *= MaxHeight / Height; Height = MaxHeight; }
+    C.SetPos(X - Width * 0.5, Y - Height * 0.5);
+    C.DrawColor = Tint;
+    C.DrawTile(Icon, Width, Height, 0, 0, Icon.SizeX, Icon.SizeY,
+        MakeLinearColor(LinearChannel(Tint.R), LinearChannel(Tint.G), LinearChannel(Tint.B), float(Tint.A) / 255.0),
+        false, BLEND_Translucent);
+}
+
+// "L" / "R": the hand already holding this item.
+simulated function HeldBadge(Canvas C, float X, float Y, string Mark)
+{
+    if (Mark == "") return;
+    Box(C, X, Y, 8 + 16 * Len(Mark), 22, Red);
+    Text(C, Mark, X + 4, Y + 2, 16 * Len(Mark), 18, MakeColor(255,255,255,255), true);
+}
+
+// Which ray hands hover this slot: bit 1 left, bit 2 right. Half picks one
+// triangle of a split square (0 any).
+simulated function int SlotHovered(int Slot, optional int Half)
+{
+    local int H, Mask;
+    for (H = 0; H < 2; ++H)
+        if (RayHand(H) && GridHover[H] == Slot && (Half == 0 || GridHalf[H] == Half)) Mask = Mask | (1 << H);
+    return Mask;
+}
+
+simulated function float HoverPop(int Mask)
+{
+    local float Latest;
+    if ((Mask & 1) != 0) Latest = GridHoverTime[0];
+    if ((Mask & 2) != 0) Latest = FMax(Latest, GridHoverTime[1]);
+    return FClamp((WorldInfo.RealTimeSeconds - Latest) / PopSeconds, 0, 1);
+}
+
+simulated function color GridTint(bool Usable, bool Hovered, bool Empty)
+{
+    local color Tint;
+    Tint = Usable ? Ink : Muted;
+    // An empty gun stays selectable but fades back.
+    if (Empty) Tint.A = 90;
+    if (Hovered) Tint = Usable ? MakeColor(255,255,255,255) : Red;
+    return Tint;
+}
+
+simulated function bool UsableBy(KFWeapon W)
+{
+    local int H;
+    if (W == None) return true;
+    for (H = 0; H < 2; ++H)
+        if (RayHand(H) && Available(W, H)) return true;
+    return false;
+}
+
+simulated function RenderGridCell(Canvas C, int Slot, int Index, float X, float Y)
+{
+    local GridCell Cell;
+    local KFWeapon W;
+    local float CX, Pop;
+    local int Mask, DetailHand;
+    local color Tint, Fill;
+    local bool Empty;
+    local string Mark, Where;
+    CX = X + CellSize * 0.5;
+    Mask = SlotHovered(Slot);
+    Box(C, X + 4, Y + 4, CellSize - 8, CellSize - 8, Backing);
+    if (Index == NextSlot)
+    {
+        if (Mask != 0) SpraySlash(C, CX, Y + 62, 0.42 + 0.2 * BackOut(HoverPop(Mask)));
+        Tint = GridTint(true, Mask != 0, false);
+        Text(C, ">>", X + 40, Y + 30, 70, 50, Tint, true);
+        Text(C, "PAGE " $ (GridPage + 1) $ "/" $ GridPageCount(), X + 10, Y + 104, CellSize - 20, 20, Mask != 0 ? Tint : Muted, true);
+        if (Mask != 0) Frame(C, X + 4, Y + 4, CellSize - 8, CellSize - 8, 3, Red);
+        return;
+    }
+    Cell = Cells[Index];
+    if (Cell.Kind == GridWeapon && Cell.Partner >= 0)
+    {
+        RenderPairCell(C, Slot, Cell, X, Y);
+        return;
+    }
+    Pop = HoverPop(Mask);
+    if (Mask != 0) SpraySlash(C, CX, Y + 56, 0.42 + 0.2 * BackOut(Pop));
+    if (Cell.Kind == GridWeapon)
+    {
+        W = GridItem(Cell.Choice);
+        Empty = AmmoShare(W, Fill) == 0;
+        Tint = GridTint(UsableBy(W), Mask != 0, Empty);
+        GridIcon(C, WeaponIcon(W), CX, Y + 56, (CellSize - 28) * (Mask != 0 ? 1 + 0.1 * Sin(Pi * Pop) : 1.0), 66, Tint);
+        Text(C, WeaponName(W, false), X + 8, Y + 98, CellSize - 16, 20, Tint, true);
+        Text(C, AmmoLine(W), X + 8, Y + 121, CellSize - 16, 15, Empty ? Red : Muted, true);
+        Mark = HeldMark(W);
+        HeldBadge(C, X + CellSize - 20 - 16 * Len(Mark), Y + 10, Mark);
+        Where = LocationLabel(W);
+        if (Where == "GROUND" || Where == "OUT") Text(C, Where, X + 10, Y + 10, 70, 14, Muted);
+    }
+    else if (Cell.Kind == GridOpenHand)
+    {
+        Tint = GridTint(true, Mask != 0, false);
+        OpenHandIcon(C, CX, Y + 50, Tint);
+        Text(C, "EMPTY HAND", X + 8, Y + 104, CellSize - 16, 20, Tint, true);
+    }
+    else if (Cell.Kind == GridTool)
+    {
+        Tint = GridTint(Cell.Choice != ToolDosh || InputOwner.HasDosh(), Mask != 0, false);
+        DetailHand = Mask == 2 ? 1 : (Mask == 1 ? 0 : Hand);
+        Text(C, ToolTitle(Cell.Choice), X + 10, Y + 40, CellSize - 20, 30, Tint, true);
+        Text(C, ToolDetail(Cell.Choice, DetailHand), X + 8, Y + 98, CellSize - 16, 17, Mask != 0 ? Tint : Muted, true);
+    }
+    else
+    {
+        Tint = GridTint(true, Mask != 0, false);
+        Text(C, SettingsTitle(Cell.Choice), X + 8, Y + 44, CellSize - 16, 24, Tint, true);
+        Text(C, "SETTINGS", X + 8, Y + 98, CellSize - 16, 16, Muted, true);
+    }
+    if (Mask != 0) Frame(C, X + 4, Y + 4, CellSize - 8, CellSize - 8, 3, Red);
+}
+
+// Two identical pistols: the top-left triangle draws both overlapped (the
+// pair), the bottom-right one a single pistol.
+simulated function RenderPairCell(Canvas C, int Slot, GridCell Cell, float X, float Y)
+{
+    local KFWeapon A, B;
+    local int PairMask, SingleMask, I;
+    local color PairTint, SingleTint, Fill, Line;
+    local bool Empty;
+    local Texture2D Icon;
+    local string Mark;
+    A = GridItem(Cell.Choice); B = GridItem(Cell.Partner);
+    if (A == None) A = B;
+    if (B == None) B = A;
+    PairMask = SlotHovered(Slot, 1);
+    SingleMask = SlotHovered(Slot, 2);
+    Empty = AmmoShare(A, Fill, Cell.Pair) == 0;
+    PairTint = GridTint(true, PairMask != 0, Empty);
+    SingleTint = GridTint(UsableBy(A) || UsableBy(B), SingleMask != 0, Empty);
+    Icon = WeaponIcon(A);
+    if (PairMask != 0) SpraySlash(C, X + 50, Y + 44, 0.3 + 0.14 * BackOut(HoverPop(PairMask)));
+    if (SingleMask != 0) SpraySlash(C, X + CellSize - 46, Y + 80, 0.3 + 0.14 * BackOut(HoverPop(SingleMask)));
+    // The diagonal, three pixels wide.
+    Line = (PairMask != 0 || SingleMask != 0) ? Red : MakeColor(96,94,89,255);
+    for (I = -1; I <= 1; ++I)
+        C.Draw2DLine(X + CellSize - 6 + I, Y + 6, X + 6 + I, Y + CellSize - 6, Line);
+    // Pair: the back pistol offset up-left of the front one.
+    GridIcon(C, Icon, X + 38, Y + 30, 64, 34, MakeColor(PairTint.R, PairTint.G, PairTint.B, PairTint.A * 3 / 5));
+    GridIcon(C, Icon, X + 54, Y + 46, 64, 34, PairTint);
+    Text(C, "PAIR", X + 10, Y + 70, 56, 15, PairMask != 0 ? PairTint : Muted);
+    // Single.
+    GridIcon(C, Icon, X + CellSize - 46, Y + 74, 70, 34, SingleTint);
+    Text(C, PairAmmoLine(Cell), X + 52, Y + 98, CellSize - 60, 14, Empty ? Red : Muted, false, true);
+    Text(C, WeaponName(A, true), X + 36, Y + 116, CellSize - 44, 18, SingleTint, false, true);
+    Mark = HeldMark(A);
+    if (B != A && HeldMark(B) != "" && HeldMark(B) != Mark) Mark $= HeldMark(B);
+    HeldBadge(C, X + CellSize - 20 - 16 * Len(Mark), Y + 30, Mark);
+    if (PairMask != 0 || SingleMask != 0) Frame(C, X + 4, Y + 4, CellSize - 8, CellSize - 8, 3, Red);
+}
+
+simulated function RenderGrid(Canvas C)
+{
+    local int Slot, Index, H, Count;
+    local float Now, Burst, Size, X, Y;
+    local string Label;
+    local bool Labelled;
+    Now = WorldInfo.RealTimeSeconds;
+    // Smoke behind the whole panel, then the wheel's opening spray ring.
+    SprayTile(C, 0, 0, 768, 768, 0, 256, 256, 256, MakeColor(0,0,0,255));
+    Burst = (Now - OpenTime) / BurstSeconds;
+    if (Burst >= 0 && Burst < 1)
+    {
+        Size = 300 + 460 * (1 - Square(1 - Burst));
+        SprayTile(C, 384 - Size * 0.5, 384 - Size * 0.5, Size, Size, 256, 256, 256, 256,
+            MakeColor(SlashRed.R, SlashRed.G, SlashRed.B, int(215 * (1 - Burst))));
+    }
+    for (Slot = 0; Slot < GridColumns * GridRows; ++Slot)
+    {
+        Index = SlotCell(Slot);
+        if (Index == -1) continue;
+        RenderGridCell(C, Slot, Index, SlotLeft(Slot), SlotTop(Slot));
+    }
+    // Header: each live ray's choice on its own side, or whose menu this is.
+    for (H = 0; H < 2; ++H)
+        if (RayHand(H)) ++Count;
+    for (H = 0; H < 2; ++H)
+    {
+        if (!RayHand(H)) continue;
+        Label = GridLabel(H);
+        if (Label == "") continue;
+        Labelled = true;
+        X = (Count > 1 && H == 1) ? 392 : 14;
+        Text(C, (Count > 1 ? (H == 0 ? "L: " : "R: ") : "") $ Label, X, 8, Count > 1 ? 362 : 740, 30, Ink, Count == 1);
+        Text(C, GridDetail(H), X, 42, Count > 1 ? 362 : 740, 22, Muted, Count == 1);
+        SprayTile(C, Count > 1 ? X : 284.0, 68, 200, 8, 0, 192, 512, 48, SlashRed);
+    }
+    if (!Labelled)
+        Text(C, Count > 1 ? "BOTH HANDS" : (Hand == 0 ? "LEFT HAND" : "RIGHT HAND"), 234, 24, 300, 30, HandInk, true);
+    // Footer.
+    Text(C, Count > 1 ? "LEFT TRIGGER: LEFT HAND   RIGHT TRIGGER: RIGHT HAND" : "POINT, THEN PULL AND RELEASE THE TRIGGER",
+        64, 684, 600, 16, Muted, true);
+    if (GridPageCount() > 1) Text(C, string(GridPage + 1) $ " / " $ GridPageCount(), 680, 684, 74, 16, Muted, false, true);
+    for (H = 0; H < 2; ++H)
+        if (RayHand(H) && InputOwner.SelectionMessage[H] != "")
+            Text(C, InputOwner.SelectionMessage[H], Count > 1 ? ((H == 1) ? 392 : 14) : 144, 712,
+                Count > 1 ? 362 : 480, 22, Red, Count == 1);
+    // Where each ray meets the panel.
+    for (H = 0; H < 2; ++H)
+    {
+        if (!RayHand(H) || GridOnPanel[H] == 0) continue;
+        X = FClamp(GridX[H], 8, 760); Y = FClamp(GridY[H], 8, 760);
+        Box(C, X - 8, Y - 8, 16, 16, MakeColor(255,255,255,230));
+        Box(C, X - 5, Y - 5, 10, 10, Red);
+        if (Count > 1) Text(C, H == 0 ? "L" : "R", X + 10, Y - 10, 20, 20, MakeColor(255,255,255,255));
+    }
+}
+
 simulated event Tick(float DeltaTime)
 {
     if (InputOwner == None || InputOwner.Bridge == None || InputOwner.Bridge.bDeleteMe)
@@ -1023,6 +1945,7 @@ simulated event Tick(float DeltaTime)
 simulated event Destroyed()
 {
     if (Display != None) { Display.Render = None; Display.bNeedsUpdate = false; }
+    if (RayTexture != None) { RayTexture.Render = None; RayTexture.bNeedsUpdate = false; }
     InputOwner = None;
     Super.Destroyed();
 }
@@ -1074,4 +1997,36 @@ defaultproperties
     End Object
     Surface=SelectorSurface
     Components.Add(SelectorSurface)
+    Begin Object Class=StaticMeshComponent Name=LeftRayBeam
+        StaticMesh=StaticMesh'EngineMeshes.Cube'
+        HiddenGame=true
+        DepthPriorityGroup=SDPG_World
+        CastShadow=false
+        bCastDynamicShadow=false
+        bAcceptsLights=false
+        bAcceptsDecals=false
+        CollideActors=false
+        BlockActors=false
+        BlockZeroExtent=false
+        BlockNonZeroExtent=false
+        BlockRigidBody=false
+    End Object
+    RayBeamLeft=LeftRayBeam
+    Components.Add(LeftRayBeam)
+    Begin Object Class=StaticMeshComponent Name=RightRayBeam
+        StaticMesh=StaticMesh'EngineMeshes.Cube'
+        HiddenGame=true
+        DepthPriorityGroup=SDPG_World
+        CastShadow=false
+        bCastDynamicShadow=false
+        bAcceptsLights=false
+        bAcceptsDecals=false
+        CollideActors=false
+        BlockActors=false
+        BlockZeroExtent=false
+        BlockNonZeroExtent=false
+        BlockRigidBody=false
+    End Object
+    RayBeamRight=RightRayBeam
+    Components.Add(RightRayBeam)
 }
