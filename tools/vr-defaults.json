@@ -19,6 +19,7 @@
   "bDisableSupportHandAim": "False",
   "bLauncherTriggerOnly": "False",
   "bClassicWeaponWheel": "False",
+  "WeaponMenuScale": "1.25",
   "bBodySlotsEnabled": "False",
   "ActiveControllerFitProfile": "Relaxed",
   "bZedGrabEnabled": "True",

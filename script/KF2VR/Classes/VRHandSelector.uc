@@ -81,6 +81,8 @@ var int GridPage;
 var int GridHover[2], GridHalf[2], GridOnPanel[2];
 var float GridX[2], GridY[2], GridRayTime[2], GridHoverTime[2];
 var int CollapseHand;
+// The hand whose grip is confirming right now (hold-grip mode), else -1.
+var int GripConfirmHand;
 var StaticMeshComponent RayBeamLeft, RayBeamRight;
 var ScriptedTexture RayTexture;
 var MaterialInstanceConstant RayMaterial;
@@ -327,6 +329,8 @@ function OpenSelection()
     MenuPage = 0; Page = Clamp(Page, 0, PageCount() - 1); bUtilities = false; HoverHand = -1; HoverRow = -1;
     OpenTime = WorldInfo.RealTimeSeconds; HoverTime = 0; CollapseStart = 0; CollapseHand = -1;
     ResetRay(0); ResetRay(1);
+    GripConfirmHand = -1;
+    InputOwner.InputState[Hand].bSelectorGripArmed = false;
     InputOwner.Grenade.Pulse(Hand, 0.16, 0.03);
     if (UsesGrid())
     {
@@ -754,7 +758,7 @@ simulated function PlaceSelector()
     Surface.SetTranslation(Position);
     Surface.SetRotation(Facing);
     Scale3D.X = 0.00009765625;
-    Scale3D.Y = (MenuPage == 0 ? 0.28125 : 0.21875) * Size;
+    Scale3D.Y = (UsesGrid() ? 0.28125 * InputOwner.Bridge.WeaponMenuSize() : (MenuPage == 0 ? 0.28125 : 0.21875)) * Size;
     Scale3D.Z = Scale3D.Y;
     Surface.SetScale3D(Scale3D);
     if (Abs(Opacity - LastOpacity) > 0.01 || (Opacity >= 1 && LastOpacity < 1))
@@ -1156,7 +1160,7 @@ simulated function vector RayDirection(int H)
 // Settled panel width in UU (the engine cube is 256 UU; see PlaceSelector).
 simulated function float GridPanelSize()
 {
-    return 256.0 * 0.28125;
+    return 256.0 * 0.28125 * InputOwner.Bridge.WeaponMenuSize();
 }
 
 // Intersects hand H's ray with the settled panel plane (the open burst and the
@@ -1434,7 +1438,10 @@ function bool RayFrozen(int H)
     if (!RayHand(H)) return false;
     if (InputOwner.InputState[H].bSelectorConfirmPending) return true;
     Value = H == 0 ? InputOwner.Bridge.LeftTriggerValue : InputOwner.Bridge.RightTriggerValue;
-    return InputOwner.InputState[H].bSelectorTriggerArmed && Value > 0.3;
+    if (InputOwner.InputState[H].bSelectorTriggerArmed && Value > 0.3) return true;
+    // Hold grip confirms with the grip too, so its squeeze freezes as well.
+    Value = H == 0 ? InputOwner.Bridge.LeftGripValue : InputOwner.Bridge.RightGripValue;
+    return !InputOwner.Bridge.bToggleGrip && InputOwner.InputState[H].bSelectorGripArmed && Value > 0.3;
 }
 
 // Simulation tick only, once per hand whose ray is on this panel.
@@ -1615,6 +1622,14 @@ function RefuseGrid(int H, string Message)
     InputOwner.ModeFeedback(H, false);
 }
 
+// Hold grip: an item drawn without hand H's grip squeezed (a trigger pick, or
+// the other hand of a pair) stays until that hand's first squeeze and release,
+// as a quick swap does, instead of dropping because the grip is open.
+function bool WaitForGrip(int H)
+{
+    return !InputOwner.Bridge.bToggleGrip && GripConfirmHand != H;
+}
+
 // One item (or None for EMPTY HAND) into hand H, with the wheel's checks.
 function int GridDraw(int H, KFWeapon W, int ChoiceAt)
 {
@@ -1625,7 +1640,7 @@ function int GridDraw(int H, KFWeapon W, int ChoiceAt)
         && class'VRWeaponPair'.static.MemberClassFor(KFWeap_DualBase(W)) == None)
     { RefuseGrid(H, "ITEM NOT READY"); return GridKeep; }
     if (!InputOwner.Inventory.Draw(H, W, W != None && KFWeap_DualBase(W) != None && ChoiceAt >= 0,
-        ChoiceAt >= 0 ? Choices[ChoiceAt].StockMember : 0))
+        ChoiceAt >= 0 ? Choices[ChoiceAt].StockMember : 0, W != None && WaitForGrip(H)))
     { RefuseGrid(H, "DRAW REFUSED"); return GridKeep; }
     InputOwner.SelectionMessage[H] = "";
     InputOwner.Bridge.Hands[H].bTriggerArmed = false;
@@ -1653,7 +1668,7 @@ function int GridPair(int H, GridCell Cell)
         if ((InputOwner.Inventory.Registry.GetPrimary(1 - H) != None || InputOwner.Inventory.Registry.GetSupport(1 - H) != None)
             && !InputOwner.Inventory.ReleaseHand(1 - H))
         { RefuseGrid(H, "OTHER HAND IS BUSY"); return GridKeep; }
-        if (!InputOwner.Inventory.Draw(H, W, false, 0)) { RefuseGrid(H, "DRAW REFUSED"); return GridKeep; }
+        if (!InputOwner.Inventory.Draw(H, W, false, 0, WaitForGrip(H))) { RefuseGrid(H, "DRAW REFUSED"); return GridKeep; }
         FinishPair(H);
         return GridCloseAll;
     }
@@ -1664,8 +1679,8 @@ function int GridPair(int H, GridCell Cell)
     First = GridItem(FirstChoice); Second = GridItem(SecondChoice);
     if (First == None || Second == None) { RefuseGrid(H, "ITEM GONE"); return GridKeep; }
     if (!Available(First, H) || !Available(Second, 1 - H)) { RefuseGrid(H, "PAIR: A PISTOL IS BUSY"); return GridKeep; }
-    FirstDrawn = InputOwner.Inventory.Draw(H, First, false, 0);
-    SecondDrawn = InputOwner.Inventory.Draw(1 - H, Second, false, 0);
+    FirstDrawn = InputOwner.Inventory.Draw(H, First, false, 0, WaitForGrip(H));
+    SecondDrawn = InputOwner.Inventory.Draw(1 - H, Second, false, 0, WaitForGrip(1 - H));
     if (!FirstDrawn && !SecondDrawn) { RefuseGrid(H, "PAIR NOT READY"); return GridKeep; }
     FinishPair(H);
     if (!FirstDrawn || !SecondDrawn) InputOwner.SelectionMessage[H] = "ONE PISTOL NOT READY";
@@ -1981,6 +1996,8 @@ defaultproperties
     HealCharge=(R=95,G=182,B=214,A=255)
     AmmoLow=(R=224,G=160,B=48,A=255)
     SlashRotation=(Pitch=0,Yaw=-2548,Roll=0)
+    GripConfirmHand=-1
+    CollapseHand=-1
     Begin Object Class=StaticMeshComponent Name=SelectorSurface
         StaticMesh=StaticMesh'EngineMeshes.Cube'
         HiddenGame=true

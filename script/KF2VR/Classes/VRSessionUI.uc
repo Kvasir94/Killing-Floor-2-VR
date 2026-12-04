@@ -948,6 +948,8 @@ function float HandValue(name Key)
         case 'bSightLineConvergence': return int(Hands != None ? Hands.bSightLineConvergence : C.default.bSightLineConvergence);
         case 'bSightPointAim': return int(Hands != None ? Hands.bSightPointAim : C.default.bSightPointAim);
         case 'bWeaponLasers': return int(Hands != None ? Hands.bWeaponLasers : C.default.bWeaponLasers);
+        case 'WeaponMenuScale': return (Hands != None ? Hands.WeaponMenuSize()
+            : ((C.default.WeaponMenuScale >= 0.7 && C.default.WeaponMenuScale <= 1.8) ? C.default.WeaponMenuScale : 1.25));
         case 'bClassicWeaponWheel': return int(Hands != None ? Hands.bClassicWeaponWheel : C.default.bClassicWeaponWheel);
         case 'bMeleeHitStop': return int(Hands != None ? Hands.bMeleeHitStop : C.default.bMeleeHitStop);
         case 'bBoxingGloves': return int(Hands != None ? Hands.bBoxingGloves : C.default.bBoxingGloves);
@@ -1001,6 +1003,10 @@ function SetHandValue(name Key, float Value)
         case 'bHoldSupportGrip':
             if (Hands != None) Hands.bHoldSupportGrip = Value != 0;
             else C.default.bHoldSupportGrip = Value != 0;
+            break;
+        case 'WeaponMenuScale':
+            if (Hands != None) Hands.WeaponMenuScale = FClamp(Value, 0.7, 1.8);
+            else C.default.WeaponMenuScale = FClamp(Value, 0.7, 1.8);
             break;
         case 'bClassicWeaponWheel':
             if (Hands != None) Hands.bClassicWeaponWheel = Value != 0;
@@ -1394,6 +1400,8 @@ function BuildMenuRows()
         AddRow(4, "TWO-HANDED AIMING: " $ (HandValue('bDisableSupportHandAim') != 0 ? "OFF" : "ON"), MA_HandToggle, 0, 1, 'bDisableSupportHandAim');
         AddRow(5, "GUN ANGLE: " $ GunAngleLabel(), MA_GunAngle, 0, 1);
         AddRow(6, "A/X + TRIGGER FIRES LAUNCHER: " $ (HandValue('bLauncherTriggerOnly') != 0 ? "OFF" : "ON"), MA_HandToggle, 0, 1, 'bLauncherTriggerOnly');
+        // CUSTOMIZE has no free row beside WEAPON MENU on this branch.
+        AddRow(7, "WEAPON MENU SIZE: " $ SettingNumberLabel(HandValue('WeaponMenuScale')), MA_FadeTime, 5, 5, 'WeaponMenuScale');
         AddBack(PAGE_HANDS_ADVANCED);
         break;
     case PAGE_MELEE:
@@ -2015,7 +2023,7 @@ function ResetCategory(int Target)
     {
         SetHandValue('bToggleGrip', 1); SetHandValue('bHoldSupportGrip', 1); SetHandValue('bSupportHandCarry', 1);
         SetHandValue('PreferredWeaponHand', 1);
-        SetHandValue('bClassicWeaponWheel', 0);
+        SetHandValue('bClassicWeaponWheel', 0); SetHandValue('WeaponMenuScale', 1.25);
         SetHandValue('FirearmAimPitchDegrees', -20.6); SetHandValue('FirearmAimYawDegrees', 0); SetHandValue('FirearmAimRollDegrees', 0);
     }
     if (Target == PAGE_DROPS)

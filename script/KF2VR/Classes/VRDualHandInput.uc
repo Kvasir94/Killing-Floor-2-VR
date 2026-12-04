@@ -17,6 +17,8 @@ struct VRDualHandState
     var bool bParrying, bReloadPulse, bSelectorInitAttempted;
     var bool bSelectorTriggerArmed;
     var bool bSelectorConfirmPending;
+    // Hold-grip grid: this hand's grip has opened since the grid opened.
+    var bool bSelectorGripArmed;
     var bool bAxisArmed, bVerticalArmed, bSecondaryAction;
     // R20: this support hand fired the gun's secondary from its own trigger
     // grip; that mode stops when this trigger is released.
@@ -291,6 +293,29 @@ function VRHandSelector SelectorPanel(int Hand)
     if (Hand < 0 || Hand > 1) return None;
     if (SharedGrid()) return Selectors[GridHost];
     return Selectors[Hand];
+}
+
+// The grid's grip confirm in hold-grip mode. A grip held when the grid opened
+// must first open; a fresh 65% squeeze then confirms at once.
+function WatchGridGrip(int Hand, VRHandSelector Panel)
+{
+    local float GripValue;
+    local int Bit;
+    Bit = 1 << Hand;
+    GripValue = Hand == 0 ? Bridge.LeftGripValue : Bridge.RightGripValue;
+    if ((Bridge.NativeGripActiveMask & Bit) == 0 || GripValue != GripValue || GripValue < 0 || GripValue > 1)
+        InputState[Hand].bSelectorGripArmed = false;
+    else if (GripValue <= 0.1 && (Bridge.NativeGripMask & Bit) == 0)
+        InputState[Hand].bSelectorGripArmed = true;
+    else if (GripValue >= 0.65 && InputState[Hand].bSelectorGripArmed && (Bridge.NativeGripMask & Bit) != 0)
+    {
+        InputState[Hand].bSelectorGripArmed = false;
+        InputState[Hand].bSelectorTriggerArmed = false;
+        Panel.GripConfirmHand = Hand;
+        ConfirmSelector(Hand);
+        Panel.GripConfirmHand = -1;
+        DisarmDrawInputs(Hand); // the squeeze holds the draw; it grabs nothing else
+    }
 }
 
 // A confirmed click by this hand's trigger (or the wheel's grip). In a shared
@@ -1226,7 +1251,7 @@ function UpdateSelection(float DeltaTime)
             // before the pull itself can tip the controller to a neighbour.
             if (!InputState[Hand].bSelectorConfirmPending)
             {
-                if (Grid) Panel.ReadGrid(Hand, InputState[Hand].bSelectorTriggerArmed && TriggerValue > 0.3);
+                if (Grid) Panel.ReadGrid(Hand, Panel.RayFrozen(Hand));
                 else Panel.ReadSelection(InputState[Hand].bSelectorTriggerArmed && TriggerValue > 0.3);
             }
             if (((HeldWheel ? Bridge.NativeGripActiveMask : Bridge.NativeTriggerActiveMask) & Bit) == 0 || TriggerValue != TriggerValue
@@ -1260,6 +1285,11 @@ function UpdateSelection(float DeltaTime)
                 }
                 else if (!HeldWheel) InputState[Hand].bSelectorConfirmPending = true;
             }
+            // Hold grip: the grid also takes the pointing hand's grip, as the
+            // wheel's pocket does, so the drawn weapon is held by that squeeze.
+            if (Grid && !Bridge.bToggleGrip && IsSelectorOpen(Hand) && SelectorPanel(Hand) == Panel
+                && !InputState[Hand].bSelectorConfirmPending)
+                WatchGridGrip(Hand, Panel);
         }
         if (!Upper && InputState[Hand].bUpperWasDown && InputState[Hand].bUpperGesture)
         {

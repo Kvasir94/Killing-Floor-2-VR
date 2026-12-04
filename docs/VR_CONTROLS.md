@@ -78,7 +78,10 @@ and world weapon drops are ON. Other saved preferences override starting default
 - Hold B (right hand) or Y (left hand) for 250 ms, then release: that hand's
   weapon grid stays open. A red beam runs from the controller to the panel and
   a dot marks where it lands; squeeze **and release** that trigger to put the
-  pointed square into that hand. Hold Y and B together for one shared grid with
+  pointed square into that hand. With **MAIN GRIP: HOLD**, that hand's grip
+  also picks: squeeze it on a square and keep holding to hold the weapon. A
+  trigger pick in HOLD keeps the weapon until that hand first squeezes and
+  then releases its grip. Hold Y and B together for one shared grid with
   both beams live: each trigger fills its own hand. Y/B cancels; a trigger
   click with the beam off the panel also cancels. **HANDS & WEAPONS >
   CUSTOMIZE > WEAPON MENU: WHEEL** brings back the radial wheel described
@@ -277,8 +280,8 @@ slot to recall. Behavior, tuning and pending acceptance.
 During play, stock game-menu panels also show **RESUME GAME** in the lower-right corner. Select it with the pointer trigger to return to the match; popups must be finished or cancelled first.
 
 **Weapon grid (default).** Y/B held 250 ms opens a square panel for that
-hand, at the wheel's anchor below (80 UU ahead, 20 UU below eye level, 72 UU
-across), in the wheel's spray-stencil style with its open burst, hover pop and
+hand, at the wheel's anchor below (80 UU ahead, 20 UU below eye level, 90 UU
+across at the default **WEAPON MENU SIZE** 1.25; 0.7 to 1.8 scales it), in the wheel's spray-stencil style with its open burst, hover pop and
 collapse. B opens the right hand's grid and only the right beam points; Y the
 left. Holding both, or opening the second while the first is open, makes one
 shared grid with both beams live; any Y/B press, or the non-movement stick
@@ -290,7 +293,12 @@ panel, or meets it at more than about 80 degrees, chooses nothing. The hit is
 smoothed over 35 ms of real time and a square holds until the hit is 12 px
 (of 768) into its neighbour. Trigger travel above 30% freezes that hand's
 choice and the squares' identities; releasing the trigger confirms into that
-hand. A pick from a hand's own grid closes it; in a shared grid a one-hand
+hand. With **MAIN GRIP: HOLD** the pointing hand's grip also confirms, as the
+wheel's pocket does: a fresh squeeze past 65% (a grip held when the grid
+opened must open first) draws at once and that squeeze holds the weapon. A
+trigger pick in HOLD, and the other hand's pistol of a pair, stay in the hand
+until its first squeeze and release, like a quick swap. TOGGLE uses the
+trigger only. A pick from a hand's own grid closes it; in a shared grid a one-hand
 pick leaves it open so the other hand can still choose. Mixed akimbo is one
 pistol per trigger.
 
