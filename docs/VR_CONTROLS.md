@@ -82,7 +82,8 @@ and world weapon drops are ON. Other saved preferences override starting default
   also picks: squeeze it on a square and keep holding to hold the weapon. A
   trigger pick in HOLD keeps the weapon until that hand first squeezes and
   then releases its grip. Hold Y and B together for one shared grid with
-  both beams live: each trigger fills its own hand. Y/B cancels; a trigger
+  both beams live: each trigger fills its own hand; it closes once both
+  hands have picked (or a pair is picked). Y/B cancels; a trigger
   click with the beam off the panel also cancels. **HANDS & WEAPONS >
   CUSTOMIZE > WEAPON MENU: WHEEL** brings back the radial wheel described
   below (point or move the controller to a sector, grip to grab). After closing the turn-hand
@@ -257,7 +258,7 @@ slot to recall. Behavior, tuning and pending acceptance.
 | Y / B pressed with that hand beside the head | Toggle the flashlight (head lamp), whatever either hand holds. The hand must be within 20 UU of the head and not in front of the face, so a raised pistol still quick-swaps; the press never opens the wheel |
 | Empty, free hand: fresh grip squeeze beside the head | Toggle the flashlight using the same temple zone. Release before another toggle; reloads, held items, transfers and body contacts keep their ownership |
 | Y / B, hold 250 ms then release | Open spatial inventory for that same hand; it stays open. The opening hand's stick is idle while it is open; the other stick keeps its locomotion role |
-| Grid (default): aim the hand's beam at a square, then squeeze and release that hand's trigger | Equip into that same hand on release and close its grid. In a shared Y+B grid a one-hand pick keeps the grid open for the other hand |
+| Grid (default): aim the hand's beam at a square, then squeeze and release that hand's trigger | Equip into that same hand on release and close its grid. In a shared Y+B grid a one-hand pick keeps the grid open for the other hand, and it closes once both have picked |
 | Grid: trigger with the beam off the panel, or Y / B while it is open | Cancel (a shared grid closes as one menu) |
 | Wheel (WEAPON MENU: WHEEL): point or move the opening controller toward an icon, then grip | Equip into that same hand and close the wheel; stick tilt never highlights a sector |
 | Wheel: trigger with the hand back at the centre (nothing highlighted), or Y / B while the wheel is open | Cancel |
@@ -299,7 +300,9 @@ opened must open first) draws at once and that squeeze holds the weapon. A
 trigger pick in HOLD, and the other hand's pistol of a pair, stay in the hand
 until its first squeeze and release, like a quick swap. TOGGLE uses the
 trigger only. A pick from a hand's own grid closes it; in a shared grid a one-hand
-pick leaves it open so the other hand can still choose. Mixed akimbo is one
+pick leaves it open so the other hand can still choose; the hand that picked
+loses its beam and can use its holsters at once. The grid closes once both
+hands have picked, or with a pair pick. Mixed akimbo is one
 pistol per trigger.
 
 Squares run five across and four down: carried weapons in wheel order, then
