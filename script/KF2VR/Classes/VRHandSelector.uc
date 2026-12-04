@@ -6,6 +6,12 @@ var VRDualHandInput InputOwner;
 var int Hand;
 var StaticMeshComponent Surface;
 var ScriptedTexture Display;
+// The panel is laid out on a 768-unit canvas and rendered at DisplaySize
+// pixels: PixelScale pixels per layout unit, applied by every drawing helper, so
+// weapon icons and text land near their native resolution (the bigger grid
+// magnified a 768 texture into blur). Redrawn only when its content changes.
+const DisplaySize = 1536;
+var float PixelScale;
 var MaterialInstanceConstant DisplayMaterial;
 var bool bDrawn, bPresented;
 var float LastPlacement;
@@ -233,7 +239,7 @@ simulated function bool InitializeSelector(VRDualHandInput NewOwner, int HandInd
     if (ParentMaterial == None || ParentMaterial.LightingModel != MLM_Unlit
         || ParentMaterial.BlendMode != BLEND_Translucent || ParentMaterial.bDisableDepthTest
         || !ParentMaterial.GetTextureParameterValue('Texture_D', ExistingTexture)) return false;
-    Display = ScriptedTexture(class'ScriptedTexture'.static.Create(768, 768, PF_A8R8G8B8, MakeLinearColor(0,0,0,0)));
+    Display = ScriptedTexture(class'ScriptedTexture'.static.Create(DisplaySize, DisplaySize, PF_A8R8G8B8, MakeLinearColor(0,0,0,0)));
     if (Display == None) return false;
     Display.TargetGamma = 1.0;
     Display.bNeedsTwoCopies = true;
@@ -287,6 +293,7 @@ simulated function InitializeBeam(StaticMeshComponent Beam)
 simulated function RenderRayTexture(Canvas C)
 {
     if (C == None) return;
+    PixelScale = 1.0; // its own 16 px canvas; RenderDisplay sets the panel's again
     Box(C, 0, 0, 16, 16, MakeColor(SlashRed.R, SlashRed.G, SlashRed.B, 255));
     bRayDrawn = true;
 }
@@ -329,6 +336,7 @@ function OpenSelection()
     MenuPage = 0; Page = Clamp(Page, 0, PageCount() - 1); bUtilities = false; HoverHand = -1; HoverRow = -1;
     OpenTime = WorldInfo.RealTimeSeconds; HoverTime = 0; CollapseStart = 0; CollapseHand = -1;
     ResetRay(0); ResetRay(1);
+    InputOwner.GridPickedMask = 0;
     GripConfirmHand = -1;
     InputOwner.InputState[Hand].bSelectorGripArmed = false;
     InputOwner.Grenade.Pulse(Hand, 0.16, 0.03);
@@ -796,9 +804,9 @@ simulated function float LinearChannel(byte Value)
 
 simulated function Box(Canvas C, float X, float Y, float Width, float Height, color Tint)
 {
-    C.SetPos(X, Y);
+    C.SetPos(X * PixelScale, Y * PixelScale);
     C.DrawColor = Tint;
-    C.DrawTile(C.DefaultTexture, Width, Height, 0, 0, C.DefaultTexture.SizeX, C.DefaultTexture.SizeY,
+    C.DrawTile(C.DefaultTexture, Width * PixelScale, Height * PixelScale, 0, 0, C.DefaultTexture.SizeX, C.DefaultTexture.SizeY,
         MakeLinearColor(LinearChannel(Tint.R), LinearChannel(Tint.G), LinearChannel(Tint.B), float(Tint.A) / 255.0),
         false, BLEND_Opaque);
 }
@@ -825,9 +833,18 @@ simulated function Text(Canvas C, string Value, float X, float Y, float Width, f
     // One pass only. The native HudTextAlpha fix writes glyph coverage into
     // these transparent targets, so an offset dark pass became a second,
     // near-opaque copy of every label 4 px down-right: doubled text.
-    C.SetPos(X, Y);
+    C.SetPos(X * PixelScale, Y * PixelScale);
     C.DrawColor = Tint;
-    C.DrawText(Value, false, Scale, Scale);
+    C.DrawText(Value, false, Scale * PixelScale, Scale * PixelScale);
+}
+
+// A line in layout units, about one layout unit thick at any PixelScale.
+simulated function Line(Canvas C, float X1, float Y1, float X2, float Y2, color Tint)
+{
+    local int I, N;
+    N = Max(1, int(PixelScale + 0.5));
+    for (I = 0; I < N; ++I)
+        C.Draw2DLine(X1 * PixelScale + I, Y1 * PixelScale, X2 * PixelScale + I, Y2 * PixelScale, Tint);
 }
 
 simulated function string ColumnSubtitle(int H, int Row)
@@ -849,6 +866,7 @@ simulated function RenderDisplay(Canvas C)
     local KFWeapon W;
     local bool bUnavailable;
     if (InputOwner == None || C == None) return;
+    PixelScale = DisplaySize / 768.0;
     Box(C, 0, 0, 768, 768, MakeColor(0,0,0,0));
     if (MenuPage == 0)
     {
@@ -893,7 +911,7 @@ simulated function Arc(Canvas C, float Radius, float Begin, float End, color Tin
         {
             A = Begin + (End - Begin) * I / 16;
             B = Begin + (End - Begin) * (I + 1) / 16;
-            C.Draw2DLine(384 + Sin(A)*R, 364 - Cos(A)*R, 384 + Sin(B)*R, 364 - Cos(B)*R, Tint);
+            Line(C, 384 + Sin(A)*R, 364 - Cos(A)*R, 384 + Sin(B)*R, 364 - Cos(B)*R, Tint);
         }
     }
 }
@@ -913,8 +931,8 @@ simulated function SprayTile(Canvas C, float X, float Y, float Width, float Heig
     float U, float V, float UL, float VL, color Tint)
 {
     if (SprayTexture == None) return;
-    C.SetPos(X, Y);
-    C.DrawTile(SprayTexture, Width, Height, U, V, UL, VL,
+    C.SetPos(X * PixelScale, Y * PixelScale);
+    C.DrawTile(SprayTexture, Width * PixelScale, Height * PixelScale, U, V, UL, VL,
         MakeLinearColor(LinearChannel(Tint.R), LinearChannel(Tint.G), LinearChannel(Tint.B), float(Tint.A) / 255.0),
         false, BLEND_Translucent);
 }
@@ -923,9 +941,9 @@ simulated function SprayTile(Canvas C, float X, float Y, float Width, float Heig
 simulated function bool SpraySlash(Canvas C, float X, float Y, float Scale)
 {
     if (SprayTexture == None) return false;
-    C.SetPos(X - 135 * Scale, Y - 51 * Scale);
+    C.SetPos((X - 135 * Scale) * PixelScale, (Y - 51 * Scale) * PixelScale);
     C.DrawColor = SlashRed;
-    C.DrawRotatedTile(SprayTexture, SlashRotation, 270 * Scale, 102 * Scale, 0, 0, 512, 192);
+    C.DrawRotatedTile(SprayTexture, SlashRotation, 270 * Scale * PixelScale, 102 * Scale * PixelScale, 0, 0, 512, 192);
     return true;
 }
 
@@ -1028,7 +1046,7 @@ simulated function RenderRadial(Canvas C)
         if (SprayTexture != None)
         {
             Edge = Angle + Sector * 0.5;
-            C.Draw2DLine(384 + Sin(Edge) * 196, 364 - Cos(Edge) * 196, 384 + Sin(Edge) * 232, 364 - Cos(Edge) * 232,
+            Line(C, 384 + Sin(Edge) * 196, 364 - Cos(Edge) * 196, 384 + Sin(Edge) * 232, 364 - Cos(Edge) * 232,
                 MakeColor(96,94,89,255));
         }
         else Arc(C, 323, Angle - Sector * 0.41, Angle + Sector * 0.41,
@@ -1061,10 +1079,10 @@ simulated function RenderRadial(Canvas C)
             Width = Selected ? IconWidth * 1.16 * (1 + 0.12 * Sin(Pi * Pop)) : IconWidth;
             Height = Width * float(Icon.SizeY) / FMax(1, Icon.SizeX);
             if (Height > 98) { Width *= 98 / Height; Height = 98; }
-            C.SetPos(X - Width*0.5, Y - Height*0.5); C.DrawColor = Tint;
+            C.SetPos((X - Width*0.5) * PixelScale, (Y - Height*0.5) * PixelScale); C.DrawColor = Tint;
             // Match world HUD art: keep the silhouette's alpha and tint explicit
             // when drawing into this transparent ScriptedTexture.
-            C.DrawTile(Icon, Width, Height, 0, 0, Icon.SizeX, Icon.SizeY,
+            C.DrawTile(Icon, Width * PixelScale, Height * PixelScale, 0, 0, Icon.SizeX, Icon.SizeY,
                 MakeLinearColor(LinearChannel(Tint.R), LinearChannel(Tint.G), LinearChannel(Tint.B), float(Tint.A) / 255.0),
                 false, BLEND_Translucent);
             AmmoBar(C, X, Y + 44, W, Selected, Pair);
@@ -1138,7 +1156,7 @@ simulated function bool UsesGrid()
 // both share this panel. A closed hand never points.
 simulated function bool RayHand(int H)
 {
-    if (InputOwner == None || H < 0 || H > 1 || !InputOwner.IsSelectorOpen(H)) return false;
+    if (InputOwner == None || H < 0 || H > 1 || !InputOwner.IsSelectorOpen(H) || InputOwner.GridPicked(H)) return false;
     if (H == Hand) return true;
     return InputOwner.SharedGrid() && InputOwner.GridHost == Hand;
 }
@@ -1738,9 +1756,9 @@ simulated function GridIcon(Canvas C, Texture2D Icon, float X, float Y, float Wi
     if (Icon == None || Icon.SizeX <= 0 || Icon.SizeY <= 0) return;
     Height = Width * float(Icon.SizeY) / FMax(1, Icon.SizeX);
     if (Height > MaxHeight) { Width *= MaxHeight / Height; Height = MaxHeight; }
-    C.SetPos(X - Width * 0.5, Y - Height * 0.5);
+    C.SetPos((X - Width * 0.5) * PixelScale, (Y - Height * 0.5) * PixelScale);
     C.DrawColor = Tint;
-    C.DrawTile(Icon, Width, Height, 0, 0, Icon.SizeX, Icon.SizeY,
+    C.DrawTile(Icon, Width * PixelScale, Height * PixelScale, 0, 0, Icon.SizeX, Icon.SizeY,
         MakeLinearColor(LinearChannel(Tint.R), LinearChannel(Tint.G), LinearChannel(Tint.B), float(Tint.A) / 255.0),
         false, BLEND_Translucent);
 }
@@ -1860,7 +1878,7 @@ simulated function RenderPairCell(Canvas C, int Slot, GridCell Cell, float X, fl
 {
     local KFWeapon A, B;
     local int PairMask, SingleMask, I;
-    local color PairTint, SingleTint, Fill, Line;
+    local color PairTint, SingleTint, Fill, Diagonal;
     local bool Empty;
     local Texture2D Icon;
     local string Mark;
@@ -1876,9 +1894,9 @@ simulated function RenderPairCell(Canvas C, int Slot, GridCell Cell, float X, fl
     if (PairMask != 0) SpraySlash(C, X + 50, Y + 44, 0.3 + 0.14 * BackOut(HoverPop(PairMask)));
     if (SingleMask != 0) SpraySlash(C, X + CellSize - 46, Y + 80, 0.3 + 0.14 * BackOut(HoverPop(SingleMask)));
     // The diagonal, three pixels wide.
-    Line = (PairMask != 0 || SingleMask != 0) ? Red : MakeColor(96,94,89,255);
+    Diagonal = (PairMask != 0 || SingleMask != 0) ? Red : MakeColor(96,94,89,255);
     for (I = -1; I <= 1; ++I)
-        C.Draw2DLine(X + CellSize - 6 + I, Y + 6, X + 6 + I, Y + CellSize - 6, Line);
+        Line(C, X + CellSize - 6 + I, Y + 6, X + 6 + I, Y + CellSize - 6, Diagonal);
     // Pair: the back pistol offset up-left of the front one.
     GridIcon(C, Icon, X + 38, Y + 30, 64, 34, MakeColor(PairTint.R, PairTint.G, PairTint.B, PairTint.A * 3 / 5));
     GridIcon(C, Icon, X + 54, Y + 46, 64, 34, PairTint);
