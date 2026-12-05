@@ -995,6 +995,52 @@
    "applies": "live"
   },
   {
+   "key": "bClassicWeaponWheel",
+   "store": "hands",
+   "category": "Hands & Weapons",
+   "group": "Weapon menu",
+   "depth": "customize",
+   "label": "Weapon menu",
+   "aliases": [
+    "Weapon wheel",
+    "Weapon grid"
+   ],
+   "help": "Grid: point either controller at a square and pull that trigger. Wheel: the older radial wheel.",
+   "owner": "player",
+   "kind": "choice",
+   "choices": [
+    [
+     "False",
+     "Grid"
+    ],
+    [
+     "True",
+     "Wheel"
+    ]
+   ],
+   "applies": "live",
+   "headset_only": true
+  },
+  {
+   "key": "WeaponMenuScale",
+   "store": "hands",
+   "category": "Hands & Weapons",
+   "group": "Weapon menu",
+   "depth": "customize",
+   "label": "Weapon menu size",
+   "aliases": [
+    "Weapon grid size"
+   ],
+   "help": "How large the weapon grid floats in front of you.",
+   "owner": "player",
+   "kind": "number",
+   "min": 0.7,
+   "max": 1.8,
+   "step": 0.05,
+   "applies": "live",
+   "headset_only": true
+  },
+  {
    "key": "FirearmAimPitchDegrees",
    "store": "hands",
    "category": "Hands & Weapons",

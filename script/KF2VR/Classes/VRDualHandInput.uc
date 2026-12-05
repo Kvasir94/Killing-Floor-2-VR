@@ -17,6 +17,8 @@ struct VRDualHandState
     var bool bParrying, bReloadPulse, bSelectorInitAttempted;
     var bool bSelectorTriggerArmed;
     var bool bSelectorConfirmPending;
+    // Hold-grip grid: this hand's grip has opened since the grid opened.
+    var bool bSelectorGripArmed;
     var bool bAxisArmed, bVerticalArmed, bSecondaryAction;
     // R20: this support hand fired the gun's secondary from its own trigger
     // grip; that mode stops when this trigger is released.
@@ -48,6 +50,11 @@ struct VRDualHandState
 var VRHandInventory Inventory;
 var VRHandsBridge Bridge;
 var VRHandSelector Selectors[2];
+// The hand whose grid panel a shared (Y and B) menu uses; see SharedGrid.
+var int GridHost;
+// Hands (bit per hand) that already picked from the shared grid: they keep
+// no ray, and the grid closes once both have picked.
+var int GridPickedMask;
 var VRDualHandState InputState[2];
 var string SelectionMessage[2];
 var KFWeapon LastWeapon[2];
@@ -233,6 +240,7 @@ function OpenSelector(int Hand)
 
 function CloseSelector(int Hand)
 {
+    GridPickedMask = GridPickedMask & ~(1 << Hand);
     InputState[Hand].bSelectorOpen = false;
     InputState[Hand].bSelectorTriggerArmed = false;
     InputState[Hand].bSelectorConfirmPending = false;
@@ -266,6 +274,99 @@ function LogBlockedTrigger(int Hand, VRWeaponRuntime R, KFWeapon W, bool bEdge)
 function bool IsSelectorOpen(int Hand)
 {
     return Hand >= 0 && Hand < 2 && InputState[Hand].bSelectorOpen;
+}
+
+// Whether an open selector has this hand: holsters and Hold release leave
+// such a hand alone. A hand that already picked from the shared grid is free.
+function bool SelectorHoldsHand(int Hand)
+{
+    return IsSelectorOpen(Hand) && !GridPicked(Hand);
+}
+
+// This hand picked from the shared grid, which stays open for the other hand.
+function bool GridPicked(int Hand)
+{
+    return Hand >= 0 && Hand < 2 && (GridPickedMask & (1 << Hand)) != 0 && SharedGrid();
+}
+
+// The square grid replaces the radial wheel unless the player keeps the wheel.
+function bool GridMode()
+{
+    return Bridge != None && !Bridge.bClassicWeaponWheel;
+}
+
+// Both hands' grids open on the weapon page are one menu: GridHost's panel,
+// with both rays live. A settings page is always its own hand's panel.
+function bool SharedGrid()
+{
+    return GridMode() && GridHost >= 0 && GridHost < 2 && IsSelectorOpen(0) && IsSelectorOpen(1)
+        && Selectors[0] != None && Selectors[1] != None
+        && Selectors[0].MenuPage == 0 && Selectors[1].MenuPage == 0;
+}
+
+// The selector a hand points at and confirms on.
+function VRHandSelector SelectorPanel(int Hand)
+{
+    if (Hand < 0 || Hand > 1) return None;
+    if (SharedGrid()) return Selectors[GridHost];
+    return Selectors[Hand];
+}
+
+// The grid's grip confirm in hold-grip mode. A grip held when the grid opened
+// must first open; a fresh 65% squeeze then confirms at once.
+function WatchGridGrip(int Hand, VRHandSelector Panel)
+{
+    local float GripValue;
+    local int Bit;
+    Bit = 1 << Hand;
+    GripValue = Hand == 0 ? Bridge.LeftGripValue : Bridge.RightGripValue;
+    if ((Bridge.NativeGripActiveMask & Bit) == 0 || GripValue != GripValue || GripValue < 0 || GripValue > 1)
+        InputState[Hand].bSelectorGripArmed = false;
+    else if (GripValue <= 0.1 && (Bridge.NativeGripMask & Bit) == 0)
+        InputState[Hand].bSelectorGripArmed = true;
+    else if (GripValue >= 0.65 && InputState[Hand].bSelectorGripArmed && (Bridge.NativeGripMask & Bit) != 0)
+    {
+        InputState[Hand].bSelectorGripArmed = false;
+        InputState[Hand].bSelectorTriggerArmed = false;
+        Panel.GripConfirmHand = Hand;
+        ConfirmSelector(Hand);
+        Panel.GripConfirmHand = -1;
+        DisarmDrawInputs(Hand); // the squeeze holds the draw; it grabs nothing else
+    }
+}
+
+// A confirmed click by this hand's trigger (or the wheel's grip). In a shared
+// grid a one-hand pick keeps the menu open for the other hand; a pair, a
+// cancel or a pick from one hand's own grid closes it.
+function ConfirmSelector(int Hand)
+{
+    local VRHandSelector Panel;
+    local int Result, H;
+    local bool Shared;
+    Panel = SelectorPanel(Hand);
+    if (Panel == None) return;
+    if (!Panel.UsesGrid())
+    {
+        InputState[Hand].bSelectorOpen = false;
+        if (!Panel.CommitSelection()) InputState[Hand].bSelectorOpen = true;
+        else Panel.BeginCollapse();
+        return;
+    }
+    Shared = SharedGrid();
+    Result = Panel.CommitGrid(Hand);
+    if (Result == class'VRHandSelector'.const.GridKeep) return;
+    // A one-hand pick keeps the shared grid for the other hand; the second
+    // hand's pick closes it.
+    if (Shared && Result == class'VRHandSelector'.const.GridCloseHand)
+    {
+        GridPickedMask = GridPickedMask | (1 << Hand);
+        if ((GridPickedMask & 3) != 3) return;
+    }
+    for (H = 0; H < 2; ++H)
+        if (H == Hand || Shared) CloseSelector(H);
+    GridPickedMask = 0;
+    Panel.CollapseHand = Hand;
+    Panel.BeginCollapse();
 }
 
 // A cleared native latch after tracking loss is not itself a release. The
@@ -781,16 +882,16 @@ function UpdateSupportCarry()
         R = Inventory.Registry.Items[I];
         if (R == None) continue;
         if (R.CarryArmCalibration != Bridge.NativeCalibrationEpoch
-            || (R.PrimaryHand >= 0 && IsSelectorOpen(R.PrimaryHand))
-            || (R.PrimaryHand < 0 && R.SupportHand >= 0 && IsSelectorOpen(R.SupportHand))
+            || (R.PrimaryHand >= 0 && SelectorHoldsHand(R.PrimaryHand))
+            || (R.PrimaryHand < 0 && R.SupportHand >= 0 && SelectorHoldsHand(R.SupportHand))
             || (Bridge.NativeValidMask & Bridge.NativeGripActiveMask & 3) != 3)
         {
             R.bCarrySawRelease = false; R.bCarryReleaseArmed = false;
             R.bCarrySupportReleaseArmed = false; R.CarryArmPrimaryToken = 0;
         }
         R.CarryArmCalibration = Bridge.NativeCalibrationEpoch;
-        if ((R.PrimaryHand >= 0 && IsSelectorOpen(R.PrimaryHand))
-            || (R.PrimaryHand < 0 && R.SupportHand >= 0 && IsSelectorOpen(R.SupportHand))
+        if ((R.PrimaryHand >= 0 && SelectorHoldsHand(R.PrimaryHand))
+            || (R.PrimaryHand < 0 && R.SupportHand >= 0 && SelectorHoldsHand(R.SupportHand))
             || (Bridge.NativeValidMask & Bridge.NativeGripActiveMask & 3) != 3) continue;
         if (R.CarryPrimaryHand >= 0 && R.PrimaryHand < 0 && R.SupportHand >= 0)
         {
@@ -972,7 +1073,11 @@ function UpdateLocomotion(float RealDelta)
     if ((Bridge.NativeValidMask & Bridge.NativeStickClickActiveMask & Bridge.NativeStickClickMask & Bit) != 0
         && !InputState[Hand].bStickWasDown && InputState[Hand].bStickArmed)
     {
-        if (IsSelectorOpen(MoveHand)) CloseSelector(MoveHand);
+        if (IsSelectorOpen(MoveHand))
+        {
+            if (SharedGrid()) CloseSelector(1 - MoveHand);
+            CloseSelector(MoveHand);
+        }
         else if (!IsSelectorOpen(0) && !IsSelectorOpen(1))
         {
             if (Welding != None && Welding.WantsStickClick()) Welding.StickClick();
@@ -1064,9 +1169,22 @@ function bool TossDosh(int Hand)
 function UpdateSelection(float DeltaTime)
 {
     local int Hand, Bit, UpperBit;
-    local bool Upper, Edge, HeldWheel;
+    local bool Upper, Edge, HeldWheel, Grid;
     local float TriggerValue, Now;
+    local VRHandSelector Panel;
     Bridge.NativeSelectorCapture = 0;
+    // A hand that picked from a shared grid the other hand has since left
+    // has nothing more to pick: its grid closes too.
+    if (GridPickedMask != 0 && !SharedGrid())
+    {
+        for (Hand = 0; Hand < 2; ++Hand)
+            if ((GridPickedMask & (1 << Hand)) != 0 && IsSelectorOpen(Hand))
+            {
+                CloseSelector(Hand);
+                if (Selectors[Hand] != None) Selectors[Hand].BeginCollapse();
+            }
+        GridPickedMask = 0;
+    }
     for (Hand = 0; Hand < 2; ++Hand)
     {
         Bit = 1 << Hand;
@@ -1121,6 +1239,8 @@ function UpdateSelection(float DeltaTime)
             InputState[Hand].bUpperTapPending = false;
             if (InputState[Hand].bUpperUsed)
             {
+                // Y or B closes a shared grid as one menu.
+                if (SharedGrid()) CloseSelector(1 - Hand);
                 InputState[Hand].bSelectorOpen = false;
                 InputState[Hand].bSelectorTriggerArmed = false;
                 InputState[Hand].bSelectorConfirmPending = false;
@@ -1154,15 +1274,22 @@ function UpdateSelection(float DeltaTime)
                 InputState[Hand].bUpperUsed = true;
             }
         }
-        if (IsSelectorOpen(Hand) && Selectors[Hand] != None)
+        Panel = SelectorPanel(Hand);
+        if (IsSelectorOpen(Hand) && Panel != None && !GridPicked(Hand))
         {
-            HeldWheel = Selectors[Hand].MenuPage == 0 && !Selectors[Hand].bUtilities;
+            // The grid confirms with the pointing hand's trigger on every
+            // page; the wheel's weapon page uses its grip.
+            Grid = Panel.UsesGrid();
+            HeldWheel = !Grid && Panel.MenuPage == 0 && !Panel.bUtilities;
             TriggerValue = HeldWheel ? (Hand == 0 ? Bridge.LeftGripValue : Bridge.RightGripValue)
                 : (Hand == 0 ? Bridge.LeftTriggerValue : Bridge.RightTriggerValue);
             // Pointing moves the wheel cursor, so an armed squeeze holds it
             // before the pull itself can tip the controller to a neighbour.
             if (!InputState[Hand].bSelectorConfirmPending)
-                Selectors[Hand].ReadSelection(InputState[Hand].bSelectorTriggerArmed && TriggerValue > 0.3);
+            {
+                if (Grid) Panel.ReadGrid(Hand, Panel.RayFrozen(Hand));
+                else Panel.ReadSelection(InputState[Hand].bSelectorTriggerArmed && TriggerValue > 0.3);
+            }
             if (((HeldWheel ? Bridge.NativeGripActiveMask : Bridge.NativeTriggerActiveMask) & Bit) == 0 || TriggerValue != TriggerValue
                 || TriggerValue < 0 || TriggerValue > 1)
             {
@@ -1176,9 +1303,7 @@ function UpdateSelection(float DeltaTime)
                     // A full click confirms the hovered tile. Freeze it during
                     // the squeeze, and consume the release before weapon input.
                     InputState[Hand].bSelectorConfirmPending = false;
-                    InputState[Hand].bSelectorOpen = false;
-                    if (!Selectors[Hand].CommitSelection()) InputState[Hand].bSelectorOpen = true;
-                    else Selectors[Hand].BeginCollapse();
+                    ConfirmSelector(Hand);
                     Bridge.Hands[Hand].bTriggerArmed = false;
                 }
                 InputState[Hand].bSelectorTriggerArmed = true;
@@ -1191,13 +1316,16 @@ function UpdateSelection(float DeltaTime)
                     // Continuous-held wheel acts as a pocket: this squeeze
                     // admits the draw now. Its later release is a real toss.
                     InputState[Hand].bSelectorConfirmPending = false;
-                    InputState[Hand].bSelectorOpen = false;
-                    if (!Selectors[Hand].CommitSelection()) InputState[Hand].bSelectorOpen = true;
-                    else Selectors[Hand].BeginCollapse();
+                    ConfirmSelector(Hand);
                     DisarmDrawInputs(Hand); // consume confirm before catches/support
                 }
                 else if (!HeldWheel) InputState[Hand].bSelectorConfirmPending = true;
             }
+            // Hold grip: the grid also takes the pointing hand's grip, as the
+            // wheel's pocket does, so the drawn weapon is held by that squeeze.
+            if (Grid && !Bridge.bToggleGrip && IsSelectorOpen(Hand) && SelectorPanel(Hand) == Panel
+                && !InputState[Hand].bSelectorConfirmPending)
+                WatchGridGrip(Hand, Panel);
         }
         if (!Upper && InputState[Hand].bUpperWasDown && InputState[Hand].bUpperGesture)
         {
@@ -2125,8 +2253,10 @@ function PlaceSelectors()
     {
         if (Selectors[Hand] == None) continue;
         // A closed wheel keeps placing itself while it collapses into the hand.
+        // A shared grid shows only its host's panel.
         if (!ContextValid() || (Bridge.NativeValidMask & (1 << Hand)) == 0
-            || (!InputState[Hand].bSelectorOpen && !Selectors[Hand].Collapsing()))
+            || (!InputState[Hand].bSelectorOpen && !Selectors[Hand].Collapsing())
+            || (SharedGrid() && Hand != GridHost))
             Selectors[Hand].HideSelector();
         else Selectors[Hand].PlaceSelector();
     }

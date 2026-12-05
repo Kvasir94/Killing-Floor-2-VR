@@ -391,6 +391,12 @@ var bool bFreeHandPoseNeedsUpdate;
 var float PlacedMuzzleDistance, PlacedRootError;
 var int ReplayCapture;
 var config bool bWeaponLasers;
+// The weapon selector is a square grid aimed by controller rays; True keeps
+// the older radial wheel. Inverted so a missing config line means the grid.
+var config bool bClassicWeaponWheel;
+// Weapon grid size; 0 (no saved value) or anything outside 0.7-1.8 reads as
+// the 1.25 default (see WeaponMenuSize).
+var config float WeaponMenuScale;
 var VRWeaponLaser WeaponLaser;
 var bool bControlsLogged;
 var int JumpBindIndex, UseBindIndex;
@@ -1103,6 +1109,12 @@ simulated function ApplyRoomMovement()
 // must instead let the move pipeline apply this, at the same point the server
 // will replay it, or the two sweep from different states and disagree on every
 // move. Returning true means "taken; do not move the pawn here".
+simulated function float WeaponMenuSize()
+{
+    if (WeaponMenuScale != WeaponMenuScale || WeaponMenuScale < 0.7 || WeaponMenuScale > 1.8) return 1.25;
+    return WeaponMenuScale;
+}
+
 simulated function bool DeferRoomMovement(vector Requested)
 {
     return false;
@@ -1382,6 +1394,7 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.bDisableRenderSettingsCache = bDisableRenderSettingsCache;
     To.default.bVRPostProcessAA = bVRPostProcessAA; To.default.bVRScreenEffects = bVRScreenEffects;
     To.default.bWeaponLasers = bWeaponLasers; To.default.bIndependentHands = bIndependentHands;
+    To.default.bClassicWeaponWheel = bClassicWeaponWheel; To.default.WeaponMenuScale = WeaponMenuScale;
     To.default.bToggleGrip = bToggleGrip; To.default.bHoldSupportGrip = bHoldSupportGrip;
     To.default.bSupportHandCarry = bSupportHandCarry; To.default.bBodySlotsEnabled = bBodySlotsEnabled;
     To.default.bDisableSupportHandAim = bDisableSupportHandAim; To.default.bZedGrabEnabled = bZedGrabEnabled;
@@ -1480,6 +1493,8 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.bDisableRenderSettingsCache = default.bDisableRenderSettingsCache;
     To.default.bVRPostProcessAA = default.bVRPostProcessAA;
     To.default.bVRScreenEffects = default.bVRScreenEffects; To.default.bWeaponLasers = default.bWeaponLasers;
+    To.default.bClassicWeaponWheel = default.bClassicWeaponWheel;
+    To.default.WeaponMenuScale = default.WeaponMenuScale;
     To.default.bIndependentHands = default.bIndependentHands; To.default.bToggleGrip = default.bToggleGrip;
     To.default.bHoldSupportGrip = default.bHoldSupportGrip;
     To.default.bSupportHandCarry = default.bSupportHandCarry;
