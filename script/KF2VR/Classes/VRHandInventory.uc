@@ -1806,8 +1806,11 @@ function Update(float DeltaTime)
             WaitForPairGrip = InitialGripHoldWeapon[PairHand] == Pair.StockItem;
             Draw(PairHand, Pair.Members[PairMember >= 0 ? PairMember : 0], false, 0,
                 WaitForPairGrip);
+            // The other hand did not squeeze for this draw (a grip pick holds
+            // only the picking hand): in Hold mode its pistol stays until its
+            // own first squeeze and release, as a trigger pick's does.
             if (PairMember < 0 && Registry.GetPrimary(1 - PairHand) == None && Registry.GetSupport(1 - PairHand) == None)
-                Draw(1 - PairHand, Pair.Members[1], false, 0, WaitForPairGrip);
+                Draw(1 - PairHand, Pair.Members[1], false, 0, WaitForPairGrip || !Bridge.bToggleGrip);
         }
         else { Pair.AbortPreparation(); Pair.Destroy(); }
     }
