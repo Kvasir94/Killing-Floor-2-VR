@@ -1114,7 +1114,6 @@ function UpdateHoverRing(int H)
     local int I, G;
     local float Reach;
     local VRChestGrenade Chest;
-    local VRWeaponRuntime R;
     // Placing: the slot's own ring rides the hand that places it, as it will
     // show in play (even when switched off), so its reach reads at a glance.
     // The pouches have no ring; their magazine stand-in shows them.
@@ -1149,17 +1148,6 @@ function UpdateHoverRing(int H)
     {
         ShowRing(H, Chest.SlotGrabPosition(), Chest.ChestGrabRadius() * 0.55 * Bridge.RingSize(4) / 100.0,
             Bridge.RingColor(4), Bridge.RingBrightness(4));
-        return;
-    }
-    // A held syringe: where its trigger heals you, in the syringe slot's ring
-    // style, at full brightness once the palm is in reach.
-    R = Inventory.Registry.GetPrimary(H);
-    if (I < 0 && R != None && R.Item != None && R.Item.IsA('KFWeap_Healer_Syringe'))
-    {
-        G = RingGroup(SYRINGE_SLOT);
-        Reach = Inventory.Input.SelfHealRadius();
-        ShowRing(H, Inventory.Input.SelfHealPoint(), Reach * 0.55 * Bridge.RingSize(G) / 100.0, Bridge.RingColor(G),
-            VSize(Bridge.PalmPosition(H) - Inventory.Input.SelfHealPoint()) < Reach ? 100 : Bridge.RingBrightness(G));
         return;
     }
     HideRing(H);

@@ -279,7 +279,7 @@ function bool SelectorHoldsHand(int Hand)
 }
 
 // The held syringe's trigger heals its owner with the palm this near this
-// point (VRBodySlots shows it as a ring while the syringe is held).
+// point.
 function vector SelfHealPoint() { return Bridge.HeadPosition - vect(0,0,35); }
 function float SelfHealRadius() { return 32.0; }
 
