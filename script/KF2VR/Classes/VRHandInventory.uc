@@ -11,6 +11,10 @@ var KFWeapon PreviousItem[2];
 // Spawn equipment and explicit quick swaps wait for their first squeeze.
 // The next squeeze retires the exception; normal draws/catches never grant it.
 var KFWeapon InitialGripHoldWeapon[2];
+// PICKED PISTOLS TAKE HOLSTERS: the tick a selector commits (VRHandSelector),
+// so its draws are known, and whether the stock dual now converting was one.
+var float SelectorDrawAt;
+var bool bPendingPairPicked;
 var KFWeapon CompatibilityWeapon;
 var bool bUpdating, bPlacing, bShuttingDown, bDiagnostic;
 // Network clients do not own inventory. Pawn.Weapon is never replicated
@@ -590,6 +594,7 @@ function bool DrawExistingPair(VRWeaponPair Pair, int Hand, KFWeapon First, KFWe
         WorldDrops.Input.ArmCaughtWeapon(First, Hand, true);
         WorldDrops.Input.ArmCaughtWeapon(Second, 1 - Hand, true);
     }
+    if (SelectorDraw() && BodySlots != None) { BodySlots.ClaimPicked(Hand, First); BodySlots.ClaimPicked(1 - Hand, Second); }
     return true;
 }
 
@@ -616,7 +621,42 @@ function bool Draw(int Hand, KFWeapon W, optional bool bSinglePairMember, option
     InitialGripHoldWeapon[Hand] = bWaitForFirstGrip ? W : None;
     Accepted = DrawItem(Hand, W, bSinglePairMember, PairMember);
     if (!Accepted) InitialGripHoldWeapon[Hand] = PreviousHold;
+    if (Accepted && PendingPairConversion != None && PendingPairConversion.StockItem == W)
+        bPendingPairPicked = SelectorDraw();
+    else if (Accepted && SelectorDraw() && BodySlots != None) BodySlots.ClaimPicked(Hand, W);
+    if (Accepted) ReadySyringe(W);
     return Accepted;
+}
+
+// A draw made by a selector's commit this tick.
+function bool SelectorDraw()
+{
+    return SelectorDrawAt > 0 && SelectorDrawAt == Bridge.WorldInfo.RealTimeSeconds;
+}
+
+// The members a selector-picked stock dual just split into.
+function ClaimPickedPair(VRWeaponPair Pair)
+{
+    local int H;
+    local VRWeaponRuntime R;
+    if (Pair == None || Pair.bDeleteMe || BodySlots == None) return;
+    for (H = 0; H < 2; ++H)
+    {
+        R = Registry.GetPrimary(H);
+        if (R != None && class'VRWeaponPair'.static.ForMember(R.Item) == Pair) BodySlots.ClaimPicked(H, R.Item);
+    }
+}
+
+// A full syringe is ready the moment it is in the hand. The stock equip runs
+// for its Equip animation's interrupt time (bUseAnimLenEquipTime), about a
+// second, and fire waits for it. Skipped only where this game is the weapon's
+// authority; a network client keeps the server's own equip.
+function ReadySyringe(KFWeapon W)
+{
+    if (W == None || !W.IsA('KFWeap_Healer_Syringe') || W.Role != ROLE_Authority
+        || W.AmmoCount[0] < W.MagazineCapacity[0] || !W.IsInState('WeaponEquipping')) return;
+    W.ClearTimer('WeaponEquipped');
+    W.WeaponEquipped();
 }
 
 function bool DrawItem(int Hand, KFWeapon W, bool bSinglePairMember, int PairMember)
@@ -1810,6 +1850,9 @@ function Update(float DeltaTime)
                 Draw(1 - PairHand, Pair.Members[1], false, 0, WaitForPairGrip);
         }
         else { Pair.AbortPreparation(); Pair.Destroy(); }
+
+        if (bPendingPairPicked) ClaimPickedPair(Pair);
+        bPendingPairPicked = false;
     }
     // Inventory sale/drop/destruction is discovered before input is accepted.
     for (I = Registry.Items.Length - 1; I >= 0; --I)
@@ -1864,9 +1907,15 @@ function Update(float DeltaTime)
         }
     }
     if (ReleasedSupport) PlaceAll();
-    // Body holsters are withdrawn. Ignore legacy enabled profiles while
-    // retaining their saved offsets for a possible future reintroduction.
-    if (BodySlots != None)
+    // Body holsters are optional (HOLSTERS in the grip settings, off by
+    // default). The rig updates before input so a fresh grip sees this
+    // frame's hover.
+    if (Bridge.bBodySlotsEnabled && !bDiagnostic)
+    {
+        if (BodySlots == None) { BodySlots = new(self) class'VRBodySlots'; BodySlots.Initialize(self); }
+        BodySlots.Update(DeltaTime);
+    }
+    else if (BodySlots != None)
     { BodySlots.Shutdown(); BodySlots = None; }
     if (!bDiagnostic) Input.Update(DeltaTime);
     SyncHands();
@@ -2184,6 +2233,7 @@ function PlaceAll()
     if (Input != None && Input.Reloads != None && Input.Reloads.Recovery != None) Input.Reloads.Recovery.LatePlace();
     if (Input != None && Input.Bow != None) Input.Bow.PlaceLate();
     if (Input != None && Input.Grenade != None) Input.Grenade.PlaceMarker();
+    if (BodySlots != None) BodySlots.PlaceLate();
     bPlacing = false;
 }
 

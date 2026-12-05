@@ -370,6 +370,10 @@ var int IdleGripMask, IdleZoneMask;
 // A selected pouch squeeze cannot fall through to another item if startup
 // waits for authority or rejects its physical sample later in this frame.
 var int PouchGripConsumedMask;
+// KF2VR_POUCH_GRAB diagnostics only (WatchPouchGrips): per-hand squeeze edge,
+// held grip, palm-in-reach and answered bits; acquisition never reads them.
+var int PouchWatchEdgeMask, PouchWatchHeldMask, PouchWatchInsideMask, PouchWatchNotedMask;
+var float PouchWatchGripAt[2], PouchWatchLogAt[2];
 // A second haptic peak scheduled after the first (AS2's failed-insertion
 // profile is two peaks over 0.1 s; the transport merges same-frame pulses).
 var int PendingPulseMask;
@@ -2404,6 +2408,98 @@ function vector BeltPositionFor(int Hand)
     return Bridge.AmmoPouchPosition(Hand, BeltOffset);
 }
 
+// Donor acquisition reach of the pouch a hand takes from (its own side). The
+// saved pouch fit is per side; BeltRadius is this for the session's off hand.
+function float BeltRadiusFor(int Hand)
+{
+    return class'VRInteractiveReload'.default.BeltRadius * FClamp(Bridge.AmmoPouchScale, 0.5, 1.5)
+        * FClamp(Bridge.PouchSize(Hand), 0.3, 1.6) * Bridge.PouchReachScale();
+}
+
+// ------------------------------------------------- pouch grab diagnostics
+
+// KF2VR_POUCH_GRAB: a squeeze at an ammo pouch, the pouch it was measured
+// against (a free hand takes from its own side), the nearer pouch, reach and
+// the result. Only within twice the reach, at most every 0.3 s per hand.
+function NotePouchGrab(int Hand, string Result)
+{
+    local VRWeaponRuntime R;
+    local vector Palm;
+    local float D, Other, Radius;
+    if (Hand < 0 || Hand > 1 || Bridge == None || InputOwner == None || InputOwner.Inventory == None) return;
+    PouchWatchNotedMask = PouchWatchNotedMask | (1 << Hand);
+    Palm = Bridge.PalmPosition(Hand);
+    D = VSize(Palm - BeltPositionFor(Hand));
+    Other = VSize(Palm - BeltPositionFor(1 - Hand));
+    Radius = BeltRadiusFor(Hand);
+    if (FMin(D, Other) > Radius * 2 || Now() - PouchWatchLogAt[Hand] < 0.3) return;
+    PouchWatchLogAt[Hand] = Now();
+    R = InputOwner.Inventory.GetHeldForHand(1 - Hand);
+    `log("KF2VR_POUCH_GRAB hand=" $ Hand @ "result=" $ Result @ "pouch=" $ Hand
+        @ "nearest=" $ ((Other < D) ? 1 - Hand : Hand) @ "dist=" $ D @ "other_dist=" $ Other @ "radius=" $ Radius
+        @ "mode=" $ ((Bridge.bPerHandPouches || Bridge.AkimboPouches()) ? "hips" : "shared")
+        @ "gun=" $ ((R != None && R.Item != None) ? string(R.Item.Class) : "none")
+        @ "session=" $ ((bActive && Gun != None) ? string(Gun.Class) : "none") @ "hand_mode=" $ HandMode
+        @ "grip_age=" $ (Now() - PouchWatchGripAt[Hand]));
+}
+
+// Runs first in Update. A squeeze near a pouch that no reload path answered
+// by the next update, and a grip closed before the palm reached the pouch
+// (acquisition takes only a fresh squeeze within reach), are logged here.
+function WatchPouchGrips()
+{
+    local int H, Bit;
+    local bool bDown, bInside;
+    if (InputOwner == None || InputOwner.Inventory == None || InputOwner.Inventory.Registry == None) return;
+    for (H = 0; H < 2; ++H)
+    {
+        Bit = 1 << H;
+        if ((PouchWatchEdgeMask & Bit) != 0 && (PouchWatchNotedMask & Bit) == 0
+            && InputOwner.Inventory.Registry.GetPrimary(H) == None
+            && InputOwner.Inventory.GetHeldForHand(1 - H) != None)
+            NotePouchGrab(H, "unanswered");
+        PouchWatchEdgeMask = PouchWatchEdgeMask & ~Bit;
+        PouchWatchNotedMask = PouchWatchNotedMask & ~Bit;
+        bDown = (Bridge.NativeValidMask & Bit) != 0 && GripDown(H);
+        if (bDown && (PouchWatchHeldMask & Bit) == 0)
+        { PouchWatchEdgeMask = PouchWatchEdgeMask | Bit; PouchWatchGripAt[H] = Now(); }
+        bInside = (Bridge.NativeValidMask & Bit) != 0
+            && VSize(Bridge.PalmPosition(H) - BeltPositionFor(H)) <= BeltRadiusFor(H);
+        if (bInside && bDown && (PouchWatchEdgeMask & Bit) == 0 && (PouchWatchInsideMask & Bit) == 0
+            && Now() - PouchWatchGripAt[H] < 1.0 && InputOwner.Inventory.Registry.GetPrimary(H) == None
+            && InputOwner.Inventory.GetHeldForHand(1 - H) != None)
+        {
+            NotePouchGrab(H, "grip-closed-before-reach");
+            PouchWatchNotedMask = PouchWatchNotedMask & ~Bit;
+        }
+        if (bDown) PouchWatchHeldMask = PouchWatchHeldMask | Bit;
+        else PouchWatchHeldMask = PouchWatchHeldMask & ~Bit;
+        if (bInside) PouchWatchInsideMask = PouchWatchInsideMask | Bit;
+        else PouchWatchInsideMask = PouchWatchInsideMask & ~Bit;
+    }
+}
+
+// The first gate of TryPouchReload's acquisition that refused Hand, in order.
+function string PouchRefusal(VRWeaponRuntime R, int Hand)
+{
+    local vector At;
+    local float Radius;
+    if (R == None) return "no-gun";
+    if (!CanStartPouchReload(R))
+        return "gun-not-ready state=" $ R.Item.GetStateName() @ "ammo=" $ R.Item.AmmoCount[0] $ "/" $ R.Item.MagazineCapacity[0]
+            @ "mag_out=" $ int(R.MagazineOut()) @ "rejected=" $ int(R.Item == RejectedGun || R.Item == HandoffGun);
+    if (SeatedMagazineKept(R)) return "magazine-still-seated new_mag_releases_old=off";
+    if ((Bridge.NativeValidMask & 3) != 3) return "tracking";
+    if (InputOwner.Inventory.Registry.GetPrimary(Hand) != None) return "hand-holds-item";
+    if (!HandFree(Hand, false)) return "hand-busy";
+    At = BeltPositionFor(Hand);
+    Radius = BeltRadiusFor(Hand);
+    if (VSize(Bridge.PalmPosition(Hand) - At) > Radius) return "out-of-reach";
+    if (InputOwner.BodyContactPreferred(Hand, At, Radius)) return "body-contact-preferred";
+    if (InputOwner.PouchContactPreferred(Hand, At, Radius)) return "support-grip-preferred";
+    return "refused";
+}
+
 // Position along the bore in the gun's root frame, in world units, so a
 // pull is measured against the gun even while the gun itself moves.
 function float AlongBore(vector P)
@@ -3950,6 +4046,7 @@ function Update(float Delta)
     local name Anim;
     PouchGripConsumedMask = 0;
     if (Bridge == None) return;
+    WatchPouchGrips();
     RefreshColours();
     UpdateAutomaticReloads();
     WatchReloadEnds();
@@ -3983,7 +4080,7 @@ function Update(float Delta)
     }
     // Donor acquisition reach; insertion snap and rack exit inflation keep
     // their separate policies, and the bridge applies saved pouch fit.
-    BeltRadius = class'VRInteractiveReload'.default.BeltRadius * FClamp(Bridge.AmmoPouchScale, 0.5, 1.5);
+    BeltRadius = BeltRadiusFor(OffHand());
     RackRadius = class'VRInteractiveReload'.default.RackRadius;
     UpdatePendingPulse();
     UpdateMagazineFeeds();
@@ -5420,7 +5517,7 @@ function UpdateHand()
     if (bGripEdge && bAwaitAmmo && !bSeated && !Gun.bInfiniteSpareAmmo
         && ReserveForHUD(Gun) <= Credits
         && VSize(Palm - BeltPosition()) <= BeltRadius)
-    { RefuseClue(Hand, OffHand()); }
+    { RefuseClue(Hand, OffHand()); NotePouchGrab(Hand, "no-reserve"); }
 
     // A light entry tick, with a wider exit boundary so hand tremor cannot
     // retrigger it. An acquired action no longer advertises its approach zone.
@@ -5442,13 +5539,21 @@ function UpdateHand()
     switch (HandMode)
     {
         case 0:
-            if (bGripEdge && NeedsAmmo() && HandFree(Hand, false) && CatchFreshMagazine(Hand)) break;
+            if (bGripEdge && NeedsAmmo() && HandFree(Hand, false) && CatchFreshMagazine(Hand))
+            { NotePouchGrab(Hand, "caught-fresh-magazine"); break; }
             if (bGripEdge && NeedsAmmo() && HandFree(Hand, false) && VSize(Palm - BeltPosition()) <= BeltRadius
                 && !InputOwner.PouchContactPreferred(Hand, BeltPosition(), BeltRadius))
             {
                 TakeAmmo(Hand);
+                NotePouchGrab(Hand, "take");
                 break;
             }
+            if (bGripEdge && NeedsAmmo())
+                NotePouchGrab(Hand, (!HandFree(Hand, false))
+                    ? ((InputOwner.Inventory.Registry.GetSupport(Hand) == Runtime) ? "session-support-grip-held" : "session-hand-busy")
+                    : ((VSize(Palm - BeltPosition()) > BeltRadius) ? "session-out-of-reach"
+                    : (InputOwner.BodyContactPreferred(Hand, BeltPosition(), BeltRadius) ? "session-body-contact-preferred"
+                    : "session-support-grip-preferred")));
             // Grab the slide. A pump is worked only by the support hand, which
             // is drawn gripping the fore-end.
             // VRManualPump owns every tube-pump stroke, including support-only
@@ -5854,6 +5959,7 @@ function TryPouchReload()
     local VRWeaponRuntime R;
     local int Hand, Other, Bit;
     local bool bGrip, bEdge, bNear;
+    local float Reach;
     for (Hand = 0; Hand < 2; ++Hand)
     {
         Other = 1 - Hand;
@@ -5863,28 +5969,37 @@ function TryPouchReload()
         if (bGrip) IdleGripMask = IdleGripMask | Bit;
         else IdleGripMask = IdleGripMask & ~Bit;
         R = InputOwner.Inventory.GetHeldForHand(Hand);
-        if (R != None && !EnabledFor(R.Item)) continue;
+        // The hand takes from its own side's pouch, with that side's reach
+        // (not the last session's off hand, which BeltRadius follows).
+        Reach = BeltRadiusFor(Other);
+        if (R != None && !EnabledFor(R.Item)) { if (bEdge) NotePouchGrab(Other, "reloads-off-for-gun"); continue; }
         if (bEdge && R != None && R.IsCurrent() && !R.Item.bInfiniteSpareAmmo
             && ReserveForHUD(R.Item) <= 0 && HandFree(Other, false)
-            && VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) <= BeltRadius
-            && !InputOwner.PouchContactPreferred(Other, BeltPositionFor(Other), BeltRadius))
+            && VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) <= Reach
+            && !InputOwner.PouchContactPreferred(Other, BeltPositionFor(Other), Reach))
         {
             PouchGripConsumedMask = PouchGripConsumedMask | Bit;
             RefuseClue(Other, Other);
+            NotePouchGrab(Other, "no-reserve");
             continue;
         }
         bNear = CanStartPouchReload(R) && !SeatedMagazineKept(R)
             && (Bridge.NativeValidMask & 3) == 3
             && InputOwner.Inventory.Registry.GetPrimary(Other) == None && HandFree(Other, false)
-            && VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) <= BeltRadius * ((IdleZoneMask & Bit) != 0 ? 1.25 : 1.0)
+            && VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) <= Reach * ((IdleZoneMask & Bit) != 0 ? 1.25 : 1.0)
             // A competing body contact keeps the same AS2 grab choice.
-            && !InputOwner.PouchContactPreferred(Other, BeltPositionFor(Other), BeltRadius);
+            && !InputOwner.PouchContactPreferred(Other, BeltPositionFor(Other), Reach);
         if (bNear && (IdleZoneMask & Bit) == 0) Pulse(Bit, 0.1, 0.012);
         if (bNear) IdleZoneMask = IdleZoneMask | Bit;
         else IdleZoneMask = IdleZoneMask & ~Bit;
         // The 1.25x boundary above is feedback hysteresis, never acquisition.
-        if (!bNear || !bEdge || VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) > BeltRadius) continue;
+        // A hand regripping its own gun is not reaching for ammunition.
+        if (bEdge && R != None && InputOwner.Inventory.Registry.GetPrimary(Other) == None
+            && (!bNear || VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) > Reach))
+            NotePouchGrab(Other, PouchRefusal(R, Other));
+        if (!bNear || !bEdge || VSize(Bridge.PalmPosition(Other) - BeltPositionFor(Other)) > Reach) continue;
         PouchGripConsumedMask = PouchGripConsumedMask | Bit;
+        NotePouchGrab(Other, "start");
         if (LoadedBowCarryAllowed(R)) { BeginLoadedBowCarry(R, Hand); return; }
         if (!R.CanStartReload()) { Begin(R, Hand, true); return; }
         if (TryPairedMagazineReload(R, Hand)) return;
@@ -5896,14 +6011,21 @@ function TryPouchReload()
         // The open bolt's reload keeps the cycle's exact stroke (BeginPath).
         if (BoltHeldOpen(R))
         {
-            if (!TryBreakAction(R, Hand)) continue;
+            if (!TryBreakAction(R, Hand))
+            { PouchWatchLogAt[Other] = 0; NotePouchGrab(Other, "refused-break-action"); continue; }
             if (!bActive && MagazineReloading(R.Item)) Begin(R, Hand);
         }
         else
         {
             R.StartAction(class'KFWeapon'.const.RELOAD_FIREMODE);
             R.Item.StopFire(class'KFWeapon'.const.RELOAD_FIREMODE);
-            if (!MagazineReloading(R.Item)) continue;
+            if (!MagazineReloading(R.Item))
+            {
+                // The "start" line above must not throttle this outcome.
+                PouchWatchLogAt[Other] = 0;
+                NotePouchGrab(Other, "refused-stock-reload state=" $ R.Item.GetStateName());
+                continue;
+            }
             Begin(R, Hand);
         }
         if (bActive && Gun == R.Item && MagazineRemovals[Hand].Gun == Gun && MagazineRemovals[Hand].Status == 1)

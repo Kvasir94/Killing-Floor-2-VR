@@ -1536,6 +1536,18 @@
    "applies": "live"
   },
   {
+   "key": "bPickedPistolsTakeHolsters",
+   "store": "hands",
+   "category": "Hands & Weapons",
+   "group": "Holsters",
+   "depth": "customize",
+   "label": "Picked pistols take holsters",
+   "help": "A one-handed gun you pick from the weapon menu takes that hand's hip holster, so a grenade throw or a heal puts it back there.",
+   "owner": "player",
+   "applies": "live",
+   "headset_only": true
+  },
+  {
    "key": "ActiveControllerFitProfile",
    "store": "hands",
    "category": "Hands & Weapons",

@@ -78,8 +78,12 @@ function int PouchHand(int Hand)
     // its other hand has one. Their persistent ammo displays must still
     // occupy different hips. An active free-hand feed keeps its real pickup
     // anchor; this presentation rule never relocates an interaction target.
+    // A feed can take ammunition only with a free opposite hand: a session
+    // that merely owns this gun (an akimbo pistol's rack after its hip load)
+    // must not move its magazine onto the other gun's pouch, which left this
+    // hip empty while the other gun still waited for its own load.
     if (R != None && Other != None && Other != R
-        && !(Owner.bActive && Owner.Runtime == R)
+        && !(Owner.bActive && Owner.Runtime == R && Owner.HandFree(1 - Hand, false))
         && !(Owner.Secondary != None && Owner.Secondary.bActive && Owner.Secondary.Gun == R.Item)) return Hand;
     return 1 - Hand;
 }
@@ -120,7 +124,7 @@ function bool Hovered(KFWeapon W, int GunHand)
         && (Owner.IdleZoneMask & (1 << Hand)) != 0;
     return Owner.Gun == W && Owner.ZoneStep == 1 && Owner.bInZone
         && Owner.HandFree(Hand, false)
-        && !Owner.InputOwner.PouchContactPreferred(Hand, Owner.BeltPositionFor(Hand), Owner.BeltRadius);
+        && !Owner.InputOwner.PouchContactPreferred(Hand, Owner.BeltPositionFor(Hand), Owner.BeltRadiusFor(Hand));
 }
 
 function Prepare(int Hand, KFWeapon W)
@@ -291,7 +295,8 @@ function PlaceSecondary(int Hand, VRWeaponRuntime R)
         }
     }
     if (SecondaryProps[Hand] == None || SecondaryExtents[Hand] < 0.5) return;
-    Scale = FMin(Owner.ScaleOf(R.Item), 3.5 / SecondaryExtents[Hand]);
+    Scale = FMin(Owner.ScaleOf(R.Item), 3.5 / SecondaryExtents[Hand]) * Owner.Bridge.PouchSize(PouchHand(Hand))
+        * Owner.Bridge.PouchMagazineScale();
     Q = Owner.PouchRotationFor(R.Item, PouchHand(Hand));
     At = PositionForHand(Hand) + (vect(0,8,0) >> Owner.Bridge.BodyYaw());
     At -= QuatRotateVector(Q, SecondaryCentres[Hand] * Scale);
@@ -325,7 +330,9 @@ function Place()
         if (!Flags[Hand].Prepared) continue;
         Alpha = SupplyAlpha(Hand, R, false, Hovered(W, Hand));
         // This display cap never changes the carried prop or an ammo pool.
-        Scale = FMin(Owner.ScaleOf(W), 4.5 / Extents[Hand]);
+        // HOLSTER FIT sizes the pouch: its reach and the ammo shown in it.
+        Scale = FMin(Owner.ScaleOf(W), 4.5 / Extents[Hand]) * Owner.Bridge.PouchSize(PouchHand(Hand))
+            * Owner.Bridge.PouchMagazineScale();
         Q = Owner.PouchRotationFor(W, PouchHand(Hand));
         At = PositionForHand(Hand);
         if (Owner.Secondary != None && Owner.Secondary.bActive && Owner.Secondary.Gun == W)
