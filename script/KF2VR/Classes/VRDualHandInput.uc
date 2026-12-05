@@ -80,6 +80,85 @@ var VRArcFenceInput ArcFence;
 var int NativeFocusRequested;
 var float SprintResumeTime;
 var float NextFireDiagTime[2];
+// Two guns in hand: the magazine gestures (VRHandsBridge.bFlickEject etc.).
+var vector LastBore[2];
+var float LastBoreTime[2], EjectCooldownUntil[2], FlickEjectSpeed, EjectCooldown;
+var byte bPouchSwapArmed[2];
+// Strike drops: each gun root's and palm's last place, whether this gun was
+// already in contact with the other, and a chest knock under judgement.
+var vector LastGunRoot[2], LastStrikePalm[2];
+var float LastStrikeTime[2], GunSpeed[2], PalmSpeed[2], ChestStrikeTime[2];
+var byte bGunContact[2], bAtChest[2];
+// Knock feedback: a queued haptic pattern, a spark at the knock, an outline
+// of the chest zone to aim at (CHEST_BARS thin bars: CHEST_ARC along each
+// curved edge and the two upright sides) and a small blinking dot under a
+// revolver's muzzle (MuzzleCap, an EngineMeshes.Sphere; SphereHalfSize is its
+// radius at scale 1), which is what the other hand knocks.
+const CHEST_ARC = 6;
+const CHEST_BARS = 14;
+// The dot: DOT_BACK UU behind the muzzle, DOT_DROP UU below the barrel's
+// bottom (MuzzleCapRadius), DOT_RADIUS UU across; all at the gun's scale.
+const DOT_BACK = 1.5;
+const DOT_DROP = 1.8;
+const DOT_RADIUS = 0.6;
+var float PatternAt[16], PatternStrength[16], PatternLength[16];
+var byte PatternMask[16];
+var StaticMeshComponent ChestBar[CHEST_BARS], MuzzleCap[2];
+var MaterialInstanceConstant ChestMarkMaterial, MuzzleCapMaterial[2];
+var float ChestFlashAt, MuzzleFlashAt[2], ChestBarThickness, CubeHalfSize, SphereHalfSize, PeakSpeed[2], PeakAt[2];
+var float LastNear[2], ClosePeak[2], ClosePeakAt[2], ContactSince[2];
+// KnockRackLatch: a chest knock leaves the gun on the chest, which must not
+// rack the slide (VRBodyReloadAction). KnockSeatHold: nor may the new load
+// seat at once (VRCylinderSession).
+var float ChestEntrySpeed[2], KnockDwell;
+var byte bChestFired[2], KnockRackLatch[2], KnockSeatHold[2];
+// The chest zone: part of an upright cylinder round the body's vertical axis,
+// ChestRadius across, its front ChestFront ahead of the body pivot at the
+// chest's height (VRBodyReloadAction.ChestCentre), ChestHalfArc along the
+// curve and ChestHalfHeight up and down each way from its centre (both times
+// the placed size); a point as far as ChestInside behind the surface is
+// still on it. One zone for both guns.
+var float ChestRadius, ChestFront, ChestHalfArc, ChestHalfHeight, ChestInside;
+// Chest knock entry, per hand: the zone-frame position of the grip root, the
+// middle, the muzzle and the palm at the last sample (ChestPointLocal[Hand * 4
+// + point]), the fastest approach INTO the surface over the last 0.15 s and
+// the speed along it at that moment, kept at entry. A knock drives the gun
+// back into the chest; a gun swept across it slides along. The knock is
+// judged again through ChestJudgeWindow after entry while the gun stays on
+// the surface, taking the best inward peak seen.
+var vector ChestPointLocal[8];
+var float ChestSampleAt[2], ChestInPeak[2], ChestInPeakAt[2], ChestSlideAtPeak[2], ChestEntrySlide[2];
+var float ChestSlideRatio, ChestJudgeWindow, ChestSpeedScale, ChestApproach, ChestPeakHold;
+// Two guns knocked in the same frame: the second reload's magazine removal
+// was refused (magazine-removal-unavailable) and that gun lost its magazine
+// for the whole reload. 30 ms apart both started cleanly, so a reload
+// dispatched within DispatchSpacing of the other hand's waits that long.
+var float DispatchSpacing;
+var float LastDispatchAt[2], QueuedDispatchAt[2];
+var VRWeaponRuntime QueuedDispatch[2];
+// CHEST ZONE placement (as HOLSTER FIT): the zone's front centre rides the
+// placing hand's palm, up and down and forward and back; the sticks size it;
+// the trigger saves. ChestPlaceShift is the shift from the default place.
+var bool ChestPlacing;
+var int ChestPlaceHand;
+var float ChestPlaceScale;
+var vector ChestPlaceShift;
+var byte bChestPlaceTriggerUp[2], bChestPlaceCancelUp[2];
+// The slide rack at either hip (VRBodyReloadAction contact 4): an upright
+// face on the outer thigh, HipOffset its right-hand centre in the body frame
+// (the left one mirrored), HipHalfWidth along it and HipHalfHeight up and
+// down; HipInside behind it still counts. Never drawn.
+var float HipHalfWidth, HipHalfHeight, HipInside;
+var vector HipOffset;
+// The right thigh's vertical centre line in the body frame (X, Y; the left
+// one mirrored). Each hip face looks away from it, horizontally, through
+// the face's centre.
+var vector ThighAxis;
+// Zed grab: a squeeze made a moment before the palm reaches the Zed still
+// takes it, if the hand closes in slowly enough not to be a punch.
+var float LateGrabUntil[2], LateGrabWindow, LateGrabMaxSpeed;
+var vector LateGrabPalm[2];
+var float LateGrabPalmTime[2];
 // Raw turn-stick deflection that counts as the outer rim for a jump.
 const JumpRimMagnitude = 0.95;
 // Forty degrees to either side of up owns jump, including the approach to
@@ -473,6 +552,22 @@ function StopWeapon(int Hand)
 // sits inside the grab radius exactly when the syringe matters most. Geometry
 // only, so an empty pouch still answers with its own refusal instead of
 // falling through to a grab the player did not reach for.
+// The squeeze came first and the palm arrives within LateGrabWindow, slower
+// than a punch starts (VRPhysicalFist.StartSpeed): keep trying the grab.
+function bool LateGrab(int Hand, bool Grip)
+{
+    local vector Palm;
+    local float Now, Speed;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    Palm = Bridge.PalmPosition(Hand);
+    Speed = 0;
+    if (LateGrabPalmTime[Hand] > 0 && Now > LateGrabPalmTime[Hand])
+        Speed = VSize(Palm - LateGrabPalm[Hand]) / (Now - LateGrabPalmTime[Hand]);
+    LateGrabPalm[Hand] = Palm; LateGrabPalmTime[Hand] = Now;
+    return Grip && Now <= LateGrabUntil[Hand] && Speed <= LateGrabMaxSpeed
+        && !HandCarrying(Hand) && !Inventory.HasGauntletHand(Hand);
+}
+
 function bool InBodyZone(int Hand)
 {
     local vector P;
@@ -634,6 +729,7 @@ function Cancel()
         Bridge.WorldInfo.TimerHelper.ClearTimer('InteractTimer', Bridge.PC.PlayerInput);
     bInteracting = false;
     InteractHands = 0;
+    HideKnockMarks();
     CancelHand(0);
     CancelHand(1);
     EndSprint();
@@ -724,6 +820,14 @@ function Update(float DeltaTime)
     LastInputTime = Now;
     if (!ContextValid()) { Cancel(); return; }
     if (++InputSample == MaxInt) InputSample = 1;
+    for (Hand = 0; Hand < 2; ++Hand)
+        if (QueuedDispatch[Hand] != None && Now >= QueuedDispatchAt[Hand])
+        {
+            if (QueuedDispatch[Hand].Item != None && !QueuedDispatch[Hand].Item.bDeleteMe
+                && QueuedDispatch[Hand].PrimaryHand == Hand)
+                DispatchReload(QueuedDispatch[Hand], Hand);
+            QueuedDispatch[Hand] = None;
+        }
     UpdateSelection(InputDelta);
     NativeFocusRequested = int(IsSelectorOpen(0) || IsSelectorOpen(1));
     PhysicalCrouch.Update(Bridge, InputDelta);
@@ -762,6 +866,10 @@ function Update(float DeltaTime)
     }
     // Selector gestures follow real time, including during KF2 Zed Time.
     for (Hand = 0; Hand < 2; ++Hand) UpdateHand(Hand, InputDelta);
+    TickPatterns();
+    UpdateChestPlacement(InputDelta);
+    UpdateChestMarks();
+    UpdateMuzzleMarks();
     UpdateEmptyInteraction();
     if (Pouch != None) Pouch.Update(InputDelta);
     Welding.Update(InputDelta);
@@ -884,8 +992,9 @@ function UpdateLocomotion(float RealDelta)
     for (Hand = 0; Hand < 2; ++Hand)
     {
         Bit = 1 << Hand;
-        if (IsSelectorOpen(Hand) && Hand != MoveHand)
+        if ((IsSelectorOpen(Hand) && Hand != MoveHand) || ChestPlacing)
         {
+            // Placing the chest zone, both sticks size it.
             // Releasing a latched selector with its stick still displaced
             // must not turn into a movement or turn edge.
             InputState[Hand].bAxisArmed = false;
@@ -1259,6 +1368,22 @@ function UpdateHand(int Hand, float DeltaTime)
         CancelHand(Hand);
         return;
     }
+    // Placing the chest zone owns both hands, as HOLSTER FIT does: the trigger
+    // saves, Y / B cancels; held weapons neither fire nor drop meanwhile.
+    if (ChestPlacing)
+    {
+        Grip = (Bridge.NativeGripMask & Bit) != 0;
+        ChestPlacementInput(Hand, (Bridge.NativeTriggerMask & Bridge.NativeTriggerActiveMask & Bit) != 0,
+            (Bridge.NativePhysicalButtonMask & Bridge.NativePhysicalButtonActiveMask & UpperBit) != 0);
+        StopWeapon(Hand);
+        Bridge.Hands[Hand].bTriggerArmed = false;
+        Bridge.Hands[Hand].bGrip = Grip;
+        InputState[Hand].bGripWasDown = Grip;
+        InputState[Hand].bPhysicalTriggerWasDown = true;
+        InputState[Hand].bLowerConsumed = true;
+        InputState[Hand].bUpperArmed = false;
+        return;
+    }
     // A world grab is hand occupancy. While it holds, this hand runs nothing
     // else -- no weapon, selector, body slot or grenade path -- and the other
     // hand is unaffected. A world grab is hold-to-grab even under toggle grip.
@@ -1375,8 +1500,14 @@ function UpdateHand(int Hand, float DeltaTime)
     // of the player's own body zones, where the zone wins.
     if (GripEdge && !HadSelector && Inventory.Registry.GetPrimary(Hand) == None
         && Inventory.Registry.GetSupport(Hand) == None && !InBodyZone(Hand)
+        && Bridge.ZedGrabAllowed() && !Inventory.HasGauntletHand(Hand))
+        LateGrabUntil[Hand] = Bridge.WorldInfo.RealTimeSeconds + LateGrabWindow;
+    if (!Grip) LateGrabUntil[Hand] = 0;
+    if (((GripEdge && !HadSelector) || LateGrab(Hand, Grip)) && Inventory.Registry.GetPrimary(Hand) == None
+        && Inventory.Registry.GetSupport(Hand) == None && !InBodyZone(Hand)
         && Inventory.TryWorldGrab(Hand))
     {
+        LateGrabUntil[Hand] = 0;
         StopWeapon(Hand);
         Bridge.Hands[Hand].bGripArmed = false;
         Bridge.Hands[Hand].bTriggerArmed = false;
@@ -1736,7 +1867,9 @@ function UpdateHand(int Hand, float DeltaTime)
     bReloadWasRunning = Bridge.PC.bRun != 0 && !EffectiveTrigger;
     if ((EffectiveTrigger && !InputState[Hand].bTriggerWasDown) || WantParry) CancelSprint();
     UpdateAuthoredReload(R, Hand);
+    if (!Reload && !Melee) GestureEject(R, Hand);
     if (VRTrackedWeapon(W) != None) UpdateTrackedItem(R, Hand, EffectiveTrigger, Reload);
+    else if (Reload && CrossHandTarget(R, Hand) != None) DispatchReload(CrossHandTarget(R, Hand), 1 - Hand);
     else if (Reload) DispatchReload(R, Hand);
     if (Reload)
     {
@@ -1775,8 +1908,782 @@ function ClearReloadTap(int Hand)
 }
 
 // Both carrying roles use the same reload admission and stock payment paths.
+// A firearm in each hand: the stick hand has no thumb free for X/A.
+function bool BothHandsFirearms()
+{
+    local VRWeaponRuntime Left, Right;
+    Left = Inventory.Registry.GetPrimary(0);
+    Right = Inventory.Registry.GetPrimary(1);
+    return Left != None && Right != None && Left.Item != Right.Item && FirearmHeld(Left) && FirearmHeld(Right);
+}
+
+function bool FirearmHeld(VRWeaponRuntime R)
+{
+    local int P;
+    if (R == None || R.Item == None || R.Item.bDeleteMe || R.Item.MySkelMesh == None) return false;
+    P = Bridge.FindWeaponProfile(R.Item);
+    return P >= 0 && P < Bridge.WeaponProfiles.Length && Bridge.WeaponProfiles[P].bFirearm;
+}
+
+// A loaded magazine that is not full, on a gun no reload owns yet.
+function bool EjectWanted(VRWeaponRuntime R)
+{
+    local KFWeapon W;
+    if (!FirearmHeld(R) || R.MagazineOut()) return false;
+    W = R.Item;
+    if (W.MagazineCapacity[0] <= 0 || W.AmmoCount[0] >= W.MagazineCapacity[0]) return false;
+    if (Reloads != None && ((Reloads.bActive && Reloads.Gun == W) || Reloads.DualCylinderOwns(W))) return false;
+    return true;
+}
+
+// Two guns: the A/X of this hand reloads the other hand's gun while the two
+// touch (VRHandsBridge.bCrossHandEject), for the hand with no thumb free.
+function VRWeaponRuntime CrossHandTarget(VRWeaponRuntime R, int Hand)
+{
+    local VRWeaponRuntime O;
+    local vector RootA, AxisA, RootB, AxisB;
+    local quat Q;
+    if (!Bridge.bCrossHandEject || !BothHandsFirearms() || !FirearmHeld(R)) return None;
+    O = Inventory.Registry.GetPrimary(1 - Hand);
+    if (!FirearmHeld(O) || !O.IsCurrent()) return None;
+    class'VRBodyReloadAction'.static.GunFrame(R, RootA, Q, AxisA);
+    class'VRBodyReloadAction'.static.GunFrame(O, RootB, Q, AxisB);
+    if (class'VRCylinderSession'.static.SegmentDistance(RootB, RootA - AxisA * 8, RootA + AxisA * 28) <= 12
+        || class'VRCylinderSession'.static.SegmentDistance(RootB + AxisB * 14, RootA - AxisA * 8, RootA + AxisA * 28) <= 12
+        || VSize(Bridge.PalmPosition(1 - Hand) - (RootA + AxisA * 10)) <= 14) return O;
+    return None;
+}
+
+// Two guns in hand: a sharp snap of the muzzle down (bFlickEject), or the gun
+// brought to its pouch (bPouchSwapEject), drops the magazine as X/A would.
+function GestureEject(VRWeaponRuntime R, int Hand)
+{
+    local vector Root, Bore;
+    local quat Q;
+    local float Now, DT, Speed;
+    local bool bAtPouch;
+    StrikeEject(R, Hand);
+    if (!FirearmHeld(R) || (!Bridge.bFlickEject && !Bridge.bPouchSwapEject)) return;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    class'VRBodyReloadAction'.static.GunFrame(R, Root, Q, Bore);
+    DT = Now - LastBoreTime[Hand];
+    Speed = 0;
+    if (DT > 0 && DT < 0.1) Speed = Acos(FClamp(Bore dot LastBore[Hand], -1, 1)) / DT;
+    LastBore[Hand] = Bore; LastBoreTime[Hand] = Now;
+    if (!BothHandsFirearms()) { bPouchSwapArmed[Hand] = 0; return; }
+    if (Bridge.bPouchSwapEject && Reloads != None)
+    {
+        bAtPouch = VSize(Bridge.PalmPosition(Hand) - Bridge.AmmoPouchPosition(Hand, class'VRInteractiveReload'.default.BeltOffset))
+            <= Reloads.BeltRadius;
+        if (!bAtPouch && VSize(Bridge.PalmPosition(Hand) - Bridge.AmmoPouchPosition(Hand, class'VRInteractiveReload'.default.BeltOffset))
+            > Reloads.BeltRadius * 1.3) bPouchSwapArmed[Hand] = 1;
+    }
+    if (Now < EjectCooldownUntil[Hand] || !EjectWanted(R)) return;
+    if ((Bridge.bFlickEject && Bore.Z < -0.5 && Speed >= FlickEjectSpeed)
+        || (bAtPouch && bPouchSwapArmed[Hand] != 0))
+    {
+        bPouchSwapArmed[Hand] = 0;
+        EjectCooldownUntil[Hand] = Now + EjectCooldown;
+        `log("KF2VR_GESTURE_EJECT hand=" $ Hand @ "weapon=" $ R.Item.Class @ (bAtPouch ? "pouch" : "flick") @ "speed=" $ Speed);
+        DispatchReload(R, Hand);
+    }
+}
+
+function float ChestScale()
+{
+    if (ChestPlacing) return ChestPlaceScale;
+    return class'VRHandsBridge'.static.KnockValue(Bridge.ChestZoneScale, 1);
+}
+
+function BeginChestPlacement(int Hand)
+{
+    // Read the saved size before ChestPlacing makes ChestScale() answer with
+    // ChestPlaceScale itself (0 on the first placement: an invisible zone
+    // until a stick grew it past the 0.5 floor).
+    ChestPlaceScale = ChestScale();
+    ChestPlaceShift = Bridge.ChestKnockShift;
+    ChestPlaceHand = Clamp(Hand, 0, 1);
+    ChestPlacing = true;
+    bChestPlaceTriggerUp[0] = 0; bChestPlaceTriggerUp[1] = 0;
+    bChestPlaceCancelUp[0] = 0; bChestPlaceCancelUp[1] = 0;
+    Bridge.QueueHandHaptic(3, 0.25, 0.035);
+}
+
+// Buttons must be seen up once: the menu click is still held.
+function ChestPlacementInput(int Hand, bool Trigger, bool Cancel)
+{
+    if (!Trigger) bChestPlaceTriggerUp[Hand] = 1;
+    if (!Cancel) bChestPlaceCancelUp[Hand] = 1;
+    if (Cancel && bChestPlaceCancelUp[Hand] != 0)
+    {
+        ChestPlacing = false;
+        if (Bridge.PC != None) Bridge.PC.ClientMessage("Chest zone unchanged.");
+        return;
+    }
+    if (!Trigger || bChestPlaceTriggerUp[Hand] == 0) return;
+    Bridge.ChestKnockShift = ChestPlaceShift;
+    Bridge.ChestZoneScale = ChestPlaceScale;
+    Bridge.SavePreferences();
+    ChestPlacing = false;
+    Bridge.QueueHandHaptic(1 << Hand, 0.5, 0.05);
+    if (Bridge.PC != None) Bridge.PC.ClientMessage("Chest zone saved.");
+}
+
+// The zone's front centre rides the placing hand's palm in the body frame,
+// up and down and forward and back only (it stays centred on the body); the
+// hand squeezing its grip alone takes over. Either stick sizes it.
+function UpdateChestPlacement(float DeltaTime)
+{
+    local vector L;
+    local float Y;
+    local int H;
+    if (!ChestPlacing) return;
+    if ((Bridge.NativeValidMask & 3) == 0) { ChestPlacing = false; return; }
+    if ((Bridge.NativeGripMask & (1 << (1 - ChestPlaceHand))) != 0 && (Bridge.NativeGripMask & (1 << ChestPlaceHand)) == 0)
+        ChestPlaceHand = 1 - ChestPlaceHand;
+    L = QuatRotateVector(QuatInvert(QuatFromRotator(Bridge.BodyYaw())), Bridge.PalmPosition(ChestPlaceHand) - Bridge.BodyPivot())
+        - ChestBase();
+    ChestPlaceShift.X = FClamp(L.X, -12, 20);
+    ChestPlaceShift.Y = 0;
+    ChestPlaceShift.Z = FClamp(L.Z, -30, 20);
+    for (H = 0; H < 2; ++H)
+    {
+        Y = H == 0 ? Bridge.LeftStickY : Bridge.RightStickY;
+        if (Abs(Y) > 0.2 && Abs(Y) <= 1) ChestPlaceScale = FClamp(ChestPlaceScale * (1 + Y * DeltaTime * 0.8), 0.5, 2.0);
+    }
+}
+
+// The chest zone's default front centre in the body frame: ChestFront ahead
+// of the pivot at the chest contact's height (VRBodyReloadAction.ChestCentre).
+function vector ChestBase()
+{
+    local vector Base;
+    Base.X = ChestFront;
+    Base.Z = -(38 - Bridge.BodyNeckLength);
+    return Base;
+}
+
+// The zone's front centre in the body frame, as saved or being placed.
+function vector ChestCentreLocal()
+{
+    local vector Shift;
+    Shift = ChestPlacing ? ChestPlaceShift : Bridge.ChestKnockShift;
+    Shift.Y = 0;
+    return ChestBase() + Shift;
+}
+
+// The zone's front centre in the world.
+function vector ChestCentre()
+{
+    return Bridge.BodyPivot() + QuatRotateVector(QuatFromRotator(Bridge.BodyYaw()), ChestCentreLocal());
+}
+
+// Half the zone's length along the curve, and its half height, as sized;
+// the curve never wraps past 80 degrees each way.
+function float ChestArc()
+{
+    return FMin(ChestHalfArc * ChestScale(), ChestRadius * 1.4);
+}
+
+function float ChestHeight()
+{
+    return ChestHalfHeight * ChestScale();
+}
+
+// A point in the chest zone's frame: X along the curve (to the body's right),
+// Y out from the surface (negative inside it), Z up, about the front centre.
+function vector ChestLocal(vector World)
+{
+    local vector L, Face;
+    L = QuatRotateVector(QuatInvert(QuatFromRotator(Bridge.BodyYaw())), World - Bridge.BodyPivot()) - ChestCentreLocal();
+    L.X += ChestRadius;
+    Face.X = Atan2(L.Y, L.X) * ChestRadius;
+    Face.Y = Sqrt(L.X * L.X + L.Y * L.Y) - ChestRadius;
+    Face.Z = L.Z;
+    return Face;
+}
+
+// Point I of the zone's outline, just proud of the surface: CHEST_ARC + 1
+// points along the top edge from the right end to the left, then the bottom
+// edge back, so consecutive points (and the last with the first) make the bars.
+// Swell grows it about its centre.
+function vector ChestOutlinePoint(int I, float Swell)
+{
+    local vector L;
+    local float A, R;
+    local int K;
+    K = I;
+    L.Z = ChestHeight() * Swell;
+    if (I > CHEST_ARC) { K = 2 * CHEST_ARC + 1 - I; L.Z = -L.Z; }
+    R = ChestRadius + 0.4;
+    A = ChestArc() * Swell / ChestRadius * (1 - 2.0 * K / CHEST_ARC);
+    L.X = R * Cos(A) - ChestRadius;
+    L.Y = R * Sin(A);
+    return Bridge.BodyPivot() + QuatRotateVector(QuatFromRotator(Bridge.BodyYaw()), ChestCentreLocal() + L);
+}
+
+// The slide waiting on a body rack (VRInteractiveReload.BodyFinishReady): the
+// chest is its rack, never a knock, until it has been racked.
+function bool RackOwnsChest(VRWeaponRuntime R)
+{
+    return Reloads != None && R != None && Reloads.Gun == R.Item && Reloads.BodyFinishReady();
+}
+
+// Two guns in hand. A gun knocked by the other one -- the striker clearly
+// faster, coming in from outside contact -- drops its magazine. A gun knocked
+// back into the chest zone and held there a moment drops it while still in
+// the hand: holstering lets the gun go, so it never counts.
+function StrikeEject(VRWeaponRuntime R, int Hand)
+{
+    local VRWeaponRuntime O;
+    local vector Root, Axis, ORoot, OAxis, Palm, Target, OPalm, OMuzzle, Heel;
+    local quat Q;
+    local float Now, DT, Near, Reach, Need, Closing, Inward, Slide;
+    local bool bKnock;
+    local bool bContact, bChest, bWasChest;
+    local string Why;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    if (!FirearmHeld(R)) { ChestStrikeTime[Hand] = 0; bGunContact[Hand] = 0; bAtChest[Hand] = 0; return; }
+    class'VRBodyReloadAction'.static.GunFrame(R, Root, Q, Axis);
+    Palm = Bridge.PalmPosition(Hand);
+    DT = Now - LastStrikeTime[Hand];
+    GunSpeed[Hand] = 0; PalmSpeed[Hand] = 0;
+    if (DT > 0 && DT < 0.1)
+    {
+        GunSpeed[Hand] = VSize(Root - LastGunRoot[Hand]) / DT;
+        PalmSpeed[Hand] = VSize(Palm - LastStrikePalm[Hand]) / DT;
+    }
+    if (PalmSpeed[Hand] >= PeakSpeed[Hand] || Now - PeakAt[Hand] > 0.12)
+    { PeakSpeed[Hand] = PalmSpeed[Hand]; PeakAt[Hand] = Now; }
+    LastGunRoot[Hand] = Root; LastStrikePalm[Hand] = Palm; LastStrikeTime[Hand] = Now;
+    if (!BothHandsFirearms()) { ChestStrikeTime[Hand] = 0; bGunContact[Hand] = 0; bAtChest[Hand] = 0; return; }
+    if (Bridge.bGunStrikeEject)
+    {
+        O = Inventory.Registry.GetPrimary(1 - Hand);
+        if (FirearmHeld(O))
+        {
+            // The heel of the other gun's grip (or its hand) knocks the back of
+            // this gun's slide; a revolver is knocked on the muzzle to break it
+            // open, and there any part of the other gun counts.
+            class'VRBodyReloadAction'.static.GunFrame(O, ORoot, Q, OAxis);
+            Target = KnockTarget(R, Root, Axis);
+            OPalm = Bridge.PalmPosition(1 - Hand);
+            OMuzzle = MuzzlePoint(O, ORoot, OAxis);
+            Heel = OPalm - (OMuzzle - OAxis * ((OMuzzle - OPalm) dot OAxis));
+            Heel = VSize(Heel) > 1 ? OPalm + Normal(Heel) * 5 : OPalm;
+            // The back half of the slide, not one point: rear stop to grip.
+            if (class'VRBreakCatalog'.static.CylinderReload(R.Item))
+                Near = FMin(FMin(VSize(Heel - Target), VSize(OPalm - Target)),
+                    class'VRCylinderSession'.static.SegmentDistance(Target, ORoot - OAxis * 8, OMuzzle));
+            else
+                Near = FMin(class'VRCylinderSession'.static.SegmentDistance(Heel, Target, Target + Axis * 8),
+                    class'VRCylinderSession'.static.SegmentDistance(OPalm, Target, Target + Axis * 8));
+            Reach = class'VRHandsBridge'.static.KnockValue(Bridge.KnockReach, 10);
+            Need = class'VRHandsBridge'.static.KnockValue(Bridge.KnockSpeed, 110);
+            bContact = Near <= Reach;
+            // A knock closes on the target fast; guns that brush or turn
+            // against each other slide along it. Peaks over 0.12 s, since an
+            // impact stops the hand.
+            Closing = 0; if (DT > 0 && DT < 0.1) Closing = (LastNear[Hand] - Near) / DT;
+            LastNear[Hand] = Near;
+            if (Closing >= ClosePeak[Hand] || Now - ClosePeakAt[Hand] > 0.12)
+            { ClosePeak[Hand] = Closing; ClosePeakAt[Hand] = Now; }
+            if (bContact && bGunContact[Hand] == 0) ContactSince[Hand] = Now;
+            // Both guns may swing into the knock (a revolver's muzzle is met
+            // halfway): the closing speed between them decides, not which
+            // hand moved; turning guns that rub slide and barely close.
+            bKnock = bContact && Now - ContactSince[Hand] <= 0.15 && ClosePeak[Hand] >= Need
+                && PeakSpeed[1 - Hand] >= Need * 0.5;
+            if (bContact && bGunContact[Hand] == 0 && !bKnock && EjectWanted(R) && Now >= EjectCooldownUntil[Hand])
+                `log("KF2VR_GESTURE_EJECT hand=" $ Hand @ "weapon=" $ R.Item.Class @ "gun-strike-refused speed="
+                    $ PeakSpeed[1 - Hand] @ "closing=" $ ClosePeak[Hand] @ "need=" $ Need @ "own=" $ PalmSpeed[Hand]);
+            if (bKnock && Now >= EjectCooldownUntil[Hand] && EjectWanted(R))
+            {
+                EjectCooldownUntil[Hand] = Now + EjectCooldown;
+                `log("KF2VR_GESTURE_EJECT hand=" $ Hand @ "weapon=" $ R.Item.Class @ "gun-strike speed=" $ PeakSpeed[1 - Hand]
+                    @ "closing=" $ ClosePeak[Hand] @ "near=" $ Near);
+                KnockFlash(Target, Axis);
+                MuzzleFlashAt[Hand] = Now;
+                KnockPattern(3);
+                DispatchReload(R, Hand);
+            }
+            bGunContact[Hand] = byte(bContact);
+        }
+    }
+    // The slide waiting on a rack: the chest racks it (VRBodyReloadAction
+    // contact 1), so nothing is judged here until it is racked.
+    if (!Bridge.bChestStrikeEject || RackOwnsChest(R)) { bAtChest[Hand] = 0; return; }
+    // The chest zone: any part of the gun driven back INTO it fast, then held
+    // there a moment, drops the magazine (ChestKnockRefusal). Speeds are those
+    // of the touching part itself in the zone's frame: a gun swept across the
+    // chest moves along the surface, and a part coming over the zone's edge
+    // never counts.
+    Near = SampleChestEntry(R, Hand, Root, Axis, Inward, Slide);
+    // A gun swept along the chest brushes it at 100 or so; deliberate knocks
+    // in the logs land at 270 and up, so the chest asks half again the knock
+    // speed.
+    Need = class'VRHandsBridge'.static.KnockValue(Bridge.KnockSpeed, 110) * ChestSpeedScale;
+    if (Inward >= ChestInPeak[Hand] || Now - ChestInPeakAt[Hand] > ChestPeakHold)
+    { ChestInPeak[Hand] = Inward; ChestSlideAtPeak[Hand] = Slide; ChestInPeakAt[Hand] = Now; }
+    // The real chest stops the controller, often short of the zone: 37 of
+    // 40 refused knocks crept in at 0-57 after the swing had already ended.
+    // A gun brought fast to within ChestApproach of the surface counts as on
+    // it, judged by its recent inward peak. That approach asks half again the
+    // need: at the need itself, guns merely raised to the chest dropped
+    // magazines (2026-12-02 headset test); real knocks land at 300 and up.
+    bChest = Near <= 0 || (Near <= ChestApproach && ChestInPeak[Hand] >= Need * 1.5);
+    bWasChest = bAtChest[Hand] != 0;
+    if (bChest && !bWasChest)
+    {
+        ChestStrikeTime[Hand] = Now; ChestEntrySpeed[Hand] = ChestInPeak[Hand]; ChestEntrySlide[Hand] = ChestSlideAtPeak[Hand];
+        bChestFired[Hand] = 0;
+    }
+    // Still on the surface and not yet judged: a stronger inward peak (the
+    // knock landing a frame after the zone's edge) is taken instead.
+    else if (bChest && bChestFired[Hand] == 0 && ChestInPeak[Hand] > ChestEntrySpeed[Hand])
+    { ChestEntrySpeed[Hand] = ChestInPeak[Hand]; ChestEntrySlide[Hand] = ChestSlideAtPeak[Hand]; }
+    bAtChest[Hand] = byte(bChest);
+    // Judged every frame from KnockDwell after entry to ChestJudgeWindow
+    // while on the surface; refused only at the window's end or on leaving.
+    if (bChestFired[Hand] == 0 && (bChest || bWasChest) && Now - ChestStrikeTime[Hand] >= KnockDwell)
+    {
+        Why = ChestKnockRefusal(Hand, Need);
+        if (Why != "")
+        {
+            if (!bChest || Now - ChestStrikeTime[Hand] >= ChestJudgeWindow)
+            {
+                bChestFired[Hand] = 1;
+                `log("KF2VR_GESTURE_EJECT hand=" $ Hand @ "weapon=" $ R.Item.Class @ "chest-strike-refused reason=" $ Why
+                    @ "speed=" $ ChestEntrySpeed[Hand] @ "slide=" $ ChestEntrySlide[Hand] @ "need=" $ Need
+                    @ "ratio=" $ ChestSlideRatio @ "fill=" $ MagazineFill(R.Item)
+                    @ "held=" $ (Now - ChestStrikeTime[Hand]) @ "left=" $ !bChest @ "wanted=" $ EjectWanted(R));
+            }
+        }
+        else
+        {
+            bChestFired[Hand] = 1;
+            if (Now >= EjectCooldownUntil[Hand] && EjectWanted(R))
+            {
+                EjectCooldownUntil[Hand] = Now + EjectCooldown;
+                `log("KF2VR_GESTURE_EJECT hand=" $ Hand @ "weapon=" $ R.Item.Class @ "chest-strike speed=" $ ChestEntrySpeed[Hand]
+                    @ "slide=" $ ChestEntrySlide[Hand] @ "ratio=" $ ChestSlideRatio @ "fill=" $ MagazineFill(R.Item)
+                    @ "held=" $ (Now - ChestStrikeTime[Hand]));
+                ChestFlashAt = Now;
+                KnockRackLatch[Hand] = 1;
+                KnockSeatHold[Hand] = 1;
+                KnockPattern(1 << Hand);
+                DispatchReload(R, Hand);
+            }
+        }
+    }
+}
+
+// How deep a touch reaches into the chest zone or a hip rack face.
+function float KnockDepth()
+{
+    return class'VRHandsBridge'.static.KnockValue(Bridge.KnockReach, 10) * 0.4;
+}
+
+// How far a point stands out from the chest surface, if it is over the zone;
+// 99 off it.
+function float ChestFaceGap(vector World, optional float Grow)
+{
+    local vector L;
+    L = ChestLocal(World);
+    if (Abs(L.X) > ChestArc() + Grow || Abs(L.Z) > ChestHeight() + Grow || L.Y < -ChestInside) return 99;
+    return L.Y;
+}
+
+// The gun's nearest approach to the chest zone less the contact depth: zero
+// or below is touching. Grip root, middle, muzzle and the hand all count.
+function float GunChestGap(VRWeaponRuntime R, int Hand)
+{
+    local vector Root, Axis, Muzzle;
+    local quat Q;
+    class'VRBodyReloadAction'.static.GunFrame(R, Root, Q, Axis);
+    Muzzle = MuzzlePoint(R, Root, Axis);
+    return FMin(FMin(ChestFaceGap(Root), ChestFaceGap(Muzzle)),
+        FMin(ChestFaceGap((Root + Muzzle) * 0.5), ChestFaceGap(Bridge.PalmPosition(Hand)))) - KnockDepth();
+}
+
+// The chest knock's entry sample. Returns the gun's gap to the chest zone as
+// GunChestGap does (zero or below is touching). Inward and Slide are the
+// speeds, into the surface and along it, of the part driving into it fastest
+// (grip root, middle, muzzle or palm, any over the zone), each from its own
+// last place in the zone's frame; both zero without a recent sample or with
+// no part over the zone. The nearest part alone missed knocks landing with
+// the muzzle while the grip already rested nearer; a gap taken as the least
+// over several parts jumps when another part comes over the zone's edge,
+// which read as a fast knock of a gun merely moved.
+function float SampleChestEntry(VRWeaponRuntime R, int Hand, vector Root, vector Axis, out float Inward, out float Slide)
+{
+    local vector P[4], L, V;
+    local float Now, DT, Best, W, H, In;
+    local int I, Pick;
+    local bool bRecent;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    DT = Now - ChestSampleAt[Hand];
+    bRecent = DT > 0 && DT < 0.1;
+    ChestSampleAt[Hand] = Now;
+    P[0] = Root;
+    P[2] = MuzzlePoint(R, Root, Axis);
+    P[1] = (Root + P[2]) * 0.5;
+    P[3] = Bridge.PalmPosition(Hand);
+    W = ChestArc();
+    H = ChestHeight();
+    Best = 99; Pick = -1; Inward = 0; Slide = 0;
+    for (I = 0; I < 4; ++I)
+    {
+        L = ChestLocal(P[I]);
+        if (Abs(L.X) <= W && Abs(L.Z) <= H && L.Y >= -ChestInside)
+        {
+            if (L.Y < Best) Best = L.Y;
+            if (bRecent)
+            {
+                V = (L - ChestPointLocal[Hand * 4 + I]) / DT;
+                In = -V.Y;
+                if (Pick < 0 || In > Inward)
+                { Inward = In; Slide = Sqrt(V.X * V.X + V.Z * V.Z); }
+            }
+            Pick = I;
+        }
+        ChestPointLocal[Hand * 4 + I] = L;
+    }
+    if (Pick < 0) { Inward = 0; Slide = 0; }
+    return Best - KnockDepth();
+}
+
+// Why a chest knock just held on the surface does not drop the magazine, or
+// empty if it does: it came in too slowly ("slow") or slid along the surface
+// more than ChestSlideRatio times what it pressed into it ("slide").
+function string ChestKnockRefusal(int Hand, float Need)
+{
+    if (ChestEntrySpeed[Hand] < Need) return "slow";
+    if (ChestEntrySlide[Hand] > ChestEntrySpeed[Hand] * ChestSlideRatio) return "slide";
+    return "";
+}
+
+// The right hip rack face's horizontal axes in the body frame: Out from the
+// thigh's centre line through the face's centre, Along across the face
+// (forward). Never facing the other leg.
+function HipAxes(out vector FaceAlong, out vector FaceOut)
+{
+    FaceOut.X = HipOffset.X - ThighAxis.X; FaceOut.Y = FMax(HipOffset.Y - ThighAxis.Y, 0); FaceOut.Z = 0;
+    if (VSize(FaceOut) < 2) FaceOut = vect(0, 1, 0);
+    else FaceOut = FaceOut / VSize(FaceOut);
+    FaceAlong.X = FaceOut.Y; FaceAlong.Y = -FaceOut.X; FaceAlong.Z = 0;
+}
+
+// A point in this hip's rack-face frame: X along the face, Y outward from it
+// (negative inside the leg), Z up, about the face's centre (HipOffset, the
+// left hip mirrored).
+function vector HipLocal(vector World, int Hip)
+{
+    local vector Centre, L, FaceAlong, FaceOut, Face;
+    Centre = HipOffset;
+    if (Hip == 0) Centre.Y = -Centre.Y;
+    L = QuatRotateVector(QuatInvert(QuatFromRotator(Bridge.BodyYaw())), World - Bridge.BodyPivot()) - Centre;
+    if (Hip == 0) L.Y = -L.Y;
+    HipAxes(FaceAlong, FaceOut);
+    Face.X = L dot FaceAlong; Face.Y = L dot FaceOut; Face.Z = L.Z;
+    return Face;
+}
+
+// How far a point stands out from a hip face, if it is over the face; 99 off it.
+function float HipFaceGap(vector World, int Hip, optional float Grow)
+{
+    local vector L;
+    L = HipLocal(World, Hip);
+    if (Abs(L.X) > HipHalfWidth + Grow || Abs(L.Z) > HipHalfHeight + Grow || L.Y < -HipInside) return 99;
+    return L.Y;
+}
+
+// The slide rack at a hip: the gun's nearest approach to that hip's face less
+// the contact depth (zero or below is touching), counting the grip root,
+// middle, muzzle, the holding hand and the slide's contact point. Either hip
+// racks either gun.
+function float HipRackGap(VRWeaponRuntime R, vector Point, int GunHand, int Hip, float Grow)
+{
+    local vector Root, Axis, Muzzle;
+    local quat Q;
+    class'VRBodyReloadAction'.static.GunFrame(R, Root, Q, Axis);
+    Muzzle = MuzzlePoint(R, Root, Axis);
+    return FMin(FMin(FMin(HipFaceGap(Root, Hip, Grow), HipFaceGap(Muzzle, Hip, Grow)),
+        FMin(HipFaceGap((Root + Muzzle) * 0.5, Hip, Grow), HipFaceGap(Bridge.PalmPosition(GunHand), Hip, Grow))),
+        HipFaceGap(Point, Hip, Grow)) - KnockDepth();
+}
+
+// The loaded magazine's fill in percent (100 with no magazine to read).
+function float MagazineFill(KFWeapon W)
+{
+    if (W == None || W.MagazineCapacity[0] <= 0) return 100;
+    return 100.0 * W.AmmoCount[0] / W.MagazineCapacity[0];
+}
+
+function vector MuzzlePoint(VRWeaponRuntime R, vector Root, vector Axis)
+{
+    local vector At;
+    local rotator Rot;
+    local name Socket;
+    if (R.Presenter != None && R.Presenter.ActiveProfile >= 0
+        && R.Presenter.ActiveProfile < R.Presenter.WeaponProfiles.Length)
+    {
+        Socket = R.Presenter.WeaponProfiles[R.Presenter.ActiveProfile].MuzzleSocket;
+        if (Socket != '' && R.Item.MySkelMesh.GetSocketWorldLocationAndRotation(Socket, At, Rot)) return At;
+    }
+    return Root + Axis * 20;
+}
+
+// Where a knock on this gun counts: a revolver's muzzle dot (under the
+// muzzle), otherwise the back of the slide (on the bore line, 2 UU behind the
+// grip root).
+function vector KnockTarget(VRWeaponRuntime R, vector Root, vector Axis)
+{
+    local vector Muzzle;
+    if (class'VRBreakCatalog'.static.CylinderReload(R.Item)) return MuzzleDotPoint(R);
+    Muzzle = MuzzlePoint(R, Root, Axis);
+    return Muzzle - Axis * (((Muzzle - Root) dot Axis) + 2);
+}
+
+// The gun's up across the bore: from the muzzle towards the hammer where the
+// rig has one, else the root bone's Z.
+function vector GunUp(VRWeaponRuntime R, vector Muzzle, quat Q, vector Axis)
+{
+    local vector Up;
+    if (R.Item.MySkelMesh.MatchRefBone('RW_Hammer') >= 0) Up = R.Item.MySkelMesh.GetBoneLocation('RW_Hammer') - Muzzle;
+    else Up = QuatRotateVector(Q, vect(0,0,1));
+    Up = Up - Axis * (Up dot Axis);
+    if (VSize(Up) < 0.01) Up = vect(0,0,1) - Axis * Axis.Z;
+    if (VSize(Up) < 0.01) return vect(0,0,1);
+    return Normal(Up);
+}
+
+// The revolver's knock dot: a little behind the muzzle, just under the
+// barrel.
+function vector MuzzleDotPoint(VRWeaponRuntime R)
+{
+    local vector Root, Axis, Muzzle;
+    local quat Q;
+    local float S;
+    class'VRBodyReloadAction'.static.GunFrame(R, Root, Q, Axis);
+    Muzzle = MuzzlePoint(R, Root, Axis);
+    S = Reloads != None ? Reloads.ScaleOf(R.Item) : 1.0;
+    return Muzzle - Axis * (DOT_BACK * S) - GunUp(R, Muzzle, Q, Axis) * ((MuzzleCapRadius(R.Item) + DOT_DROP) * S);
+}
+
+function KnockFlash(vector At, vector Dir)
+{
+    Bridge.PlaySoundBase(AkEvent'WW_WEP_Bullet_Impacts.Play_Parry_Metal', true,,, At);
+    if (Bridge.WorldInfo.MyEmitterPool != None)
+        Bridge.WorldInfo.MyEmitterPool.SpawnEmitter(ParticleSystem'FX_Impacts_EMIT.FX_Parry_melee_01', At, rotator(Dir));
+}
+
+// A knock that dropped the magazine or opened the gun: three equal hard
+// kicks. A seated magazine is two (VRMechanismHaptics.Seated), a slide or
+// action home is a snap and a long buzz (VRMechanismHaptics.Ready).
+function KnockPattern(int Mask)
+{
+    AddPulse(Mask, 0.00, 1.0, 0.045);
+    AddPulse(Mask, 0.095, 1.0, 0.045);
+    AddPulse(Mask, 0.19, 1.0, 0.045);
+}
+
+function AddPulse(int Mask, float Delay, float Strength, float Length)
+{
+    local int I;
+    for (I = 0; I < ArrayCount(PatternMask); ++I)
+        if (PatternMask[I] == 0)
+        {
+            PatternMask[I] = Mask; PatternAt[I] = Bridge.WorldInfo.RealTimeSeconds + Delay;
+            PatternStrength[I] = Strength; PatternLength[I] = Length;
+            return;
+        }
+}
+
+function TickPatterns()
+{
+    local int I;
+    for (I = 0; I < ArrayCount(PatternMask); ++I)
+        if (PatternMask[I] != 0 && Bridge.WorldInfo.RealTimeSeconds >= PatternAt[I])
+        {
+            Bridge.QueueHandHaptic(PatternMask[I], PatternStrength[I], PatternLength[I]);
+            PatternMask[I] = 0;
+        }
+}
+function HideChestBars()
+{
+    local int I;
+    for (I = 0; I < CHEST_BARS; ++I)
+        if (ChestBar[I] != None) ChestBar[I].SetHidden(true);
+}
+
+// One thin bar of the zone outline from A to B (EngineMeshes.Cube, normalised
+// by its half size measured at scale 1).
+function PlaceChestBar(StaticMeshComponent C, vector A, vector B)
+{
+    local vector Scale3D;
+    Scale3D.X = FMax(VSize(B - A), 0.1) / (CubeHalfSize * 2);
+    Scale3D.Y = ChestBarThickness / (CubeHalfSize * 2);
+    Scale3D.Z = Scale3D.Y;
+    C.SetTranslation((A + B) * 0.5);
+    C.SetRotation(rotator(B - A));
+    C.SetScale(1);
+    C.SetScale3D(Scale3D);
+    C.SetHidden(false);
+    C.ForceUpdate(true);
+}
+
+// The outline's brightness, 0.1 to 1 (VRHandsBridge.ChestZoneGlow, zero is
+// 60%).
+function float ChestGlow()
+{
+    return FClamp(class'VRHandsBridge'.static.KnockValue(Bridge.ChestZoneGlow, 60), 10, 100) / 100.0;
+}
+
+// Chest knocks on: the zone outlined in the action colour while both hands
+// hold a gun (and always while placing): its curved top and bottom edges and
+// upright sides just proud of the surface, brighter while either gun's
+// magazine can drop, flaring on a knock. Opacity and glow each take the
+// square root of ChestGlow, so the light seen scales with it. Built of bars,
+// it reads from either side.
+function UpdateChestMarks()
+{
+    local int I;
+    local float Flash, Swell, Glow;
+    local bool bShow, bLive;
+    bShow = Reloads != None && (ChestPlacing
+        || (Bridge.bChestStrikeEject && !Bridge.bHideChestZone && Bridge.bReloadHints && BothHandsFirearms()));
+    if (bShow) { Reloads.EnsureVisuals(); bShow = Reloads.bRingMesh; }
+    if (!bShow) { HideChestBars(); return; }
+    if (ChestBar[0] == None)
+    {
+        ChestMarkMaterial = Reloads.MakeRingMaterial(Material(DynamicLoadObject(
+            "ENV_Sanitarium_MAT.ENV_Sanitarium__Emmisive_Translucent_Decal", class'Material', true)),
+            class'VRInteractionColours'.const.ROLE_ACTION);
+        for (I = 0; I < CHEST_BARS; ++I)
+            ChestBar[I] = Reloads.MakeComponent(StaticMesh'EngineMeshes.Cube', ChestMarkMaterial);
+        if (CubeHalfSize <= 0)
+        {
+            ChestBar[0].SetScale(1); ChestBar[0].SetRotation(rot(0,0,0)); ChestBar[0].SetTranslation(vect(0,0,0));
+            ChestBar[0].ForceUpdate(true);
+            CubeHalfSize = ChestBar[0].Bounds.BoxExtent.X;
+            if (CubeHalfSize < 1) CubeHalfSize = 128;
+        }
+    }
+    Flash = FClamp(1 - (Bridge.WorldInfo.RealTimeSeconds - ChestFlashAt) / 0.35, 0, 1);
+    bLive = ChestPlacing || EjectWanted(Inventory.Registry.GetPrimary(0)) || EjectWanted(Inventory.Registry.GetPrimary(1));
+    Glow = Sqrt(ChestGlow());
+    ChestMarkMaterial.SetScalarParameterValue('Scalar_Opacity', FClamp(((bLive ? 0.6 : 0.25) + 0.4 * Flash) * Glow, 0, 1));
+    ChestMarkMaterial.SetScalarParameterValue('Scalar_Glow_Intensity', 1.5 * Glow);
+    Swell = 1 + 0.1 * Flash;
+    for (I = 0; I < CHEST_BARS; ++I)
+        PlaceChestBar(ChestBar[I], ChestOutlinePoint(I, Swell), ChestOutlinePoint((I + 1 == CHEST_BARS) ? 0 : I + 1, Swell));
+}
+
+// Every knock mark hidden at once (a lost context). The knock tutorial hides
+// them with the hands bridge that owns them.
+function HideKnockMarks()
+{
+    HideChestBars();
+    if (MuzzleCap[0] != None) MuzzleCap[0].SetHidden(true);
+    if (MuzzleCap[1] != None) MuzzleCap[1].SetHidden(true);
+}
+
+// The muzzle end's half thickness across the bore, in the rig's units at
+// scale 1: the knock dot sits DOT_DROP below it. Sizes come from each rig's
+// cylinder (about 3.7 UU to the inch).
+function float MuzzleCapRadius(KFWeapon W)
+{
+    local class<KFWeapon> C;
+    C = class'VRBreakCatalog'.static.ProfileClass(W.Class);
+    if (ClassIsChildOf(C, class'KFWeap_Pistol_Flare') || ClassIsChildOf(C, class'KFWeap_Pistol_HRGWinterbite')) return 2.1;
+    if (ClassIsChildOf(C, class'KFWeap_Revolver_SW500') || ClassIsChildOf(C, class'KFWeap_HRG_Revolver_Buckshot')) return 2.0;
+    if (ClassIsChildOf(C, class'KFWeap_HRG_CranialPopper') || ClassIsChildOf(C, class'KFWeap_Rifle_Hemogoblin')) return 1.9;
+    if (ClassIsChildOf(C, class'KFWeap_Pistol_ChiappaRhino')) return 1.5;
+    return 1.6;
+}
+
+// A small dot in the action colour just under the muzzle, blinking:
+// where the other hand's heel knocks a revolver open. Flash swells it on a
+// knock.
+function PlaceMuzzleCap(VRWeaponRuntime R, int H, float Alpha, float Flash)
+{
+    local float Across;
+    if (MuzzleCap[H] == None)
+    {
+        MuzzleCapMaterial[H] = Reloads.MakeRingMaterial(Material(DynamicLoadObject(
+            "ENV_Sanitarium_MAT.ENV_Sanitarium__Emmisive_Translucent_Decal", class'Material', true)),
+            class'VRInteractionColours'.const.ROLE_ACTION);
+        MuzzleCapMaterial[H].SetScalarParameterValue('Scalar_Glow_Intensity', 2.5);
+        MuzzleCap[H] = Reloads.MakeComponent(StaticMesh'EngineMeshes.Sphere', MuzzleCapMaterial[H]);
+        if (SphereHalfSize <= 0)
+        {
+            MuzzleCap[H].SetScale(1); MuzzleCap[H].SetScale3D(vect(1,1,1));
+            MuzzleCap[H].SetRotation(rot(0,0,0)); MuzzleCap[H].SetTranslation(vect(0,0,0));
+            MuzzleCap[H].ForceUpdate(true);
+            SphereHalfSize = MuzzleCap[H].Bounds.BoxExtent.X;
+            if (SphereHalfSize < 1) SphereHalfSize = 50;
+        }
+    }
+    // The gun may draw in the foreground group; the dot must draw with it.
+    if (MuzzleCap[H].DepthPriorityGroup != R.Item.MySkelMesh.DepthPriorityGroup)
+        MuzzleCap[H].SetDepthPriorityGroup(R.Item.MySkelMesh.DepthPriorityGroup);
+    Across = DOT_RADIUS * Reloads.ScaleOf(R.Item) * (1 + 0.8 * Flash);
+    MuzzleCapMaterial[H].SetScalarParameterValue('Scalar_Opacity', FClamp(Alpha, 0, 1));
+    MuzzleCap[H].SetTranslation(MuzzleDotPoint(R));
+    MuzzleCap[H].SetRotation(rot(0,0,0));
+    MuzzleCap[H].SetScale(1);
+    MuzzleCap[H].SetScale3D(vect(1,1,1) * (Across / SphereHalfSize));
+    MuzzleCap[H].SetHidden(false);
+    MuzzleCap[H].ForceUpdate(true);
+}
+
+// Gun knocks on, the muzzle dot on, reload hints on and a firearm in each
+// hand: each held revolver or break gun shows its blinking dot
+// (PlaceMuzzleCap), brighter while a knock there would drop something. Any
+// condition gone hides it the same frame; so does a hidden gun.
+function UpdateMuzzleMarks()
+{
+    local int H;
+    local VRWeaponRuntime R;
+    local float Flash, Blink;
+    local bool bShow;
+    bShow = Reloads != None && Bridge.bGunStrikeEject && !Bridge.bHideMuzzleDot && Bridge.bReloadHints
+        && BothHandsFirearms();
+    if (bShow) { Reloads.EnsureVisuals(); bShow = Reloads.bRingMesh; }
+    // About 1.5 blinks a second.
+    Blink = 0.5 + 0.5 * Sin(Bridge.WorldInfo.RealTimeSeconds * 9.4);
+    for (H = 0; H < 2; ++H)
+    {
+        R = None;
+        if (bShow) R = Inventory.Registry.GetPrimary(H);
+        if (R == None || !FirearmHeld(R) || !class'VRBreakCatalog'.static.CylinderReload(R.Item)
+            || R.Item.bHidden || R.Item.MySkelMesh.HiddenGame)
+        {
+            if (MuzzleCap[H] != None) MuzzleCap[H].SetHidden(true);
+            continue;
+        }
+        Flash = FClamp(1 - (Bridge.WorldInfo.RealTimeSeconds - MuzzleFlashAt[H]) / 0.35, 0, 1);
+        PlaceMuzzleCap(R, H, (EjectWanted(R) ? 0.25 + 0.6 * Blink : 0.08 + 0.17 * Blink) + Flash, Flash);
+    }
+}
+
 function DispatchReload(VRWeaponRuntime R, int Hand)
 {
+    local float Now;
+    Now = Bridge.WorldInfo.RealTimeSeconds;
+    if (Hand >= 0 && Hand < 2)
+    {
+        if (QueuedDispatch[Hand] == None && Now >= LastDispatchAt[1 - Hand]
+            && Now - LastDispatchAt[1 - Hand] < DispatchSpacing)
+        {
+            QueuedDispatch[Hand] = R;
+            QueuedDispatchAt[Hand] = LastDispatchAt[1 - Hand] + DispatchSpacing;
+            `log("KF2VR_RELOAD_PRESS hand=" $ Hand @ "queued-after-other-hand delay=" $ (QueuedDispatchAt[Hand] - Now));
+            return;
+        }
+        LastDispatchAt[Hand] = Now;
+    }
     // Names the pressing controller and the gun it reloads, so a reported
     // cross-hand press can be read from the session log.
     if (R != None && R.Item != None)
@@ -2152,4 +3059,36 @@ function DestroySelectors()
     Inventory = None;
     Bridge = None;
     bInitialized = false;
+}
+
+defaultproperties
+{
+    LateGrabWindow=0.45
+    LateGrabMaxSpeed=180
+    FlickEjectSpeed=10.0
+    ChestBarThickness=0.6
+    KnockDwell=0.05
+    // A chest knock may slide along the surface at most 2.5 times as fast as
+    // it presses into it (68 degrees off the surface's normal): the chest is
+    // seldom touched by accident, and a slap that sweeps down it still counts.
+    ChestSlideRatio=1.6
+    DispatchSpacing=0.06
+    ChestApproach=2.0
+    ChestPeakHold=0.2
+    ChestSpeedScale=1.5
+    ChestJudgeWindow=0.15
+    // The chest: a curve 20 UU in radius whose front is 10 UU ahead of the
+    // body pivot (the chest rack's surface), 34 UU across and 28 UU tall.
+    ChestRadius=20
+    ChestFront=10
+    ChestHalfArc=17
+    ChestHalfHeight=14
+    ChestInside=10
+    HipHalfWidth=12
+    HipHalfHeight=16
+    HipInside=12
+    // The hip just ahead of the side seam, a hand's width.
+    HipOffset=(X=0,Y=22,Z=-68)
+    ThighAxis=(X=0,Y=10,Z=0)
+    EjectCooldown=1.0
 }

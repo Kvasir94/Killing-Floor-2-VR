@@ -45,6 +45,12 @@ var int NativeHeadTracked;
 var float NativeHeadHeight;
 var int Page, HoverRow, PressedRow, PendingRow, PendingPage;
 var int PressedDirection, PendingDirection;
+// "?" on TWO GUNS rows 4 and 5 plays that knock with demo guns in ghosts of
+// the player's hands (VRKnockTutorial) with the panel closed. RowShow is the demo a row's
+// "?" starts (0 none); PointerPart 2 is its hit area at the row's right end.
+var VRKnockTutorial KnockTutorial;
+var int RowShow[10];
+const SHOW_LEFT = 0.82;
 var bool bTravelPending, bOwnedPause;
 var config int MenuHand;
 var config float SpatialMenuDistance, SpatialMenuHeight, SpatialMenuScale;
@@ -92,8 +98,8 @@ var int NativeMenuTransitionEpoch;
 var bool bCalibrationPending;
 var int PendingCalibrationPage, PendingCalibrationEpoch;
 var float PendingCalibrationUntil;
-var int PageParents[56];
-var byte PageParentValid[56];
+var int PageParents[65];
+var byte PageParentValid[65];
 var array<string> MatchMaps;
 var int MapListPage, ResetTarget;
 
@@ -150,7 +156,12 @@ const PAGE_GLOW_COLOR = 52;
 const PAGE_GLOW_ADVANCED = 53;
 const PAGE_GRIP = 54;
 const PAGE_MELEE = 55;
-const PAGE_COUNT = 56;
+// 56-60 are HOLSTERS & POUCHES (feature/body-holsters), 61 Y / B GESTURES
+// (feature/watch-skip-trader).
+const PAGE_AKIMBO_RELOAD = 62;
+const PAGE_KNOCK_ZONES = 63;
+const PAGE_RELOADING = 64;
+const PAGE_COUNT = 65;
 
 enum MenuAction
 {
@@ -164,7 +175,7 @@ enum MenuAction
     MA_AutoReturn, MA_ReturnSeconds, MA_SightMode, MA_AimAssist, MA_LaserOrigin,
     MA_AimStrength, MA_AimTolerance, MA_AimMinRange, MA_AimMaxRange,
     MA_ComfortPreset, MA_GripPreset, MA_Focus, MA_FocusSpeed, MA_Posture, MA_GunAngle, MA_GraphicsPreset, MA_Gore, MA_AudioLevel, MA_AudioOption, MA_Mic, MA_ResetCategory, MA_MirrorHands, MA_Haptics, MA_Cinematic, MA_Stock, MA_Dlss, MA_Sharpen, MA_GraphicsEffect, MA_FadeTime, MA_Physics, MA_ShadowTuning, MA_Training,
-    MA_GlowColor, MA_GlowChannel, MA_GlowPreset, MA_GlowDefault, MA_LaserSize, MA_LaserSmallDot, MA_AmmoPreset, MA_HudPreset
+    MA_GlowColor, MA_GlowChannel, MA_GlowPreset, MA_GlowDefault, MA_LaserSize, MA_LaserSmallDot, MA_AmmoPreset, MA_HudPreset, MA_ChestZonePlace
 };
 
 struct MenuRow
@@ -294,7 +305,7 @@ function Update(float DeltaTime)
     UpdateSettingsPopup();
     BuildMenuRows();
     NativeSessionUpdate();
-    if (!LocalContext()) { CancelStockResume(); ResetComfortEffects(); NativeMenuContextValid = 0; return; }
+    if (!LocalContext()) { EndKnockTutorial(false); CancelStockResume(); ResetComfortEffects(); NativeMenuContextValid = 0; return; }
     if (WeaponAssist == None) WeaponAssist = new(self) class'VRWeaponAssistSettings';
     WeaponAssist.Update(PC);
     if (PlayerAudio == None) PlayerAudio = new(self) class'VRPlayerAudio';
@@ -364,12 +375,16 @@ function Update(float DeltaTime)
         }
         CancelStockResume();
     }
+    // The menu button during the tutorial stops it and brings the page back.
+    if (NativeToggleRequested != 0 && KnockTutorialPlaying())
+    { NativeToggleRequested = 0; PendingRow = -1; EndKnockTutorial(true); }
     if (NativeToggleRequested != 0) { NativeToggleRequested = 0; PendingRow = -1; ToggleMenu(); }
     if (PendingRow >= 0)
     {
         ActionRow = PendingRow; PendingRow = -1;
         if (NativeShellActive != 0 && Page == PendingPage) ActivateRow(ActionRow);
     }
+    UpdateKnockTutorial();
     RefreshMenuState();
     if (NativeShellActive != 0 && ComfortCamera != None)
     {
@@ -450,6 +465,7 @@ function BeginTravel()
     NativeSelfViewActive = 0; NativeSelfViewOffset = vect(0,0,0);
     CancelStockResume();
     ResetComfortEffects();
+    EndKnockTutorial(false);
     ReportedContext = None;
     EndMenuRender();
     // Never carry pause ownership, GFx handles or pawn references into a map.
@@ -671,6 +687,68 @@ function ReleasePause()
     bOwnedPause = false;
 }
 
+// The "?" demos need a live match with the hands. They bring their own guns
+// (VRKnockTutorial), so what the hands hold does not matter.
+function bool KnockShowAvailable()
+{
+    return CalibrationAvailable() && Hands.HandInventory != None && Hands.HandInventory.Input != None
+        && Hands.HandInventory.Registry != None;
+}
+
+function bool KnockTutorialPlaying()
+{
+    return KnockTutorial != None && KnockTutorial.bActive;
+}
+
+// The panel closes for the demo; a solo game stays paused (pausing now if it
+// was not), a networked one never pauses. A copy that cannot be built leaves
+// the menu as it was.
+function StartKnockTutorial(int Which)
+{
+    if (!KnockShowAvailable()) return;
+    if (KnockTutorial == None) KnockTutorial = new(self) class'VRKnockTutorial';
+    if (!KnockTutorial.StartShow(Hands, Which))
+    {
+        Notice = "The show could not start on your hands.";
+        return;
+    }
+    HoverRow = -1; PressedRow = -1; PendingRow = -1;
+    NativeShellActive = 0;
+    if (LivingView() && PC.WorldInfo.NetMode == NM_Standalone && PC.WorldInfo.Pauser == None)
+        bOwnedPause = PC.SetPause(true);
+    RefreshMenuState();
+}
+
+// Ticked on the viewport update, which runs while the game is paused. Ends
+// on its own, on Y / B, or when the hands, the pawn or the menu change.
+function UpdateKnockTutorial()
+{
+    if (!KnockTutorialPlaying()) return;
+    if (!LivingView() || Hands == None || Hands != KnockTutorial.Bridge || NativeShellActive != 0)
+    { EndKnockTutorial(LivingView()); return; }
+    if (!KnockTutorial.Advance()) EndKnockTutorial(true);
+}
+
+// Restores the real hands, then reopens the page (still paused in solo); with
+// no living view, or on travel, leaves the menu closed and unpaused.
+function EndKnockTutorial(bool bReopen)
+{
+    local bool bWasPlaying;
+    if (KnockTutorial == None) return;
+    bWasPlaying = KnockTutorial.bActive;
+    KnockTutorial.Finish(bReopen ? "done" : "context");
+    if (!bWasPlaying) return;
+    if (bReopen && LivingView())
+    {
+        HoverRow = -1; PressedRow = -1; PendingRow = -1;
+        Page = PAGE_AKIMBO_RELOAD; NativeShellActive = 1;
+        if (PC.WorldInfo.NetMode == NM_Standalone && PC.WorldInfo.Pauser == None)
+            bOwnedPause = PC.SetPause(true);
+    }
+    else if (NativeShellActive == 0) ReleasePause();
+    if (LocalContext()) RefreshMenuState();
+}
+
 function ToggleMenu()
 {
     if (!LocalContext()) return;
@@ -819,6 +897,14 @@ function bool ArtLayout()
 function float RowLeft() { return ArtLayout() ? 0.065 : 0.10; }
 function float RowRight() { return ArtLayout() ? 0.445 : 0.90; }
 
+// The part of a row under the pointer: 2 its "?" show button, else the
+// -/+ halves of a Kind 5 row (-1 / 1), else 0.
+function int PointerPart(int Row, float U)
+{
+    if (Row >= 0 && Row < ROW_COUNT && RowShow[Row] != 0 && U >= SHOW_LEFT) return 2;
+    return PointerDirection(U);
+}
+
 function int PointerDirection(float U)
 {
     if (U >= 0.70 && U <= 0.79) return -1;
@@ -879,12 +965,13 @@ function UpdatePointer()
     if (NativePointerPressed != 0)
     {
         PressedRow = HoverRow;
-        PressedDirection = PointerDirection(NativePointerU);
+        PressedDirection = PointerPart(HoverRow, NativePointerU);
     }
     if (NativePointerReleased != 0)
     {
         if (PressedRow >= 0 && PressedRow == HoverRow
-            && (Rows[PressedRow].Kind != 5 || PressedDirection == PointerDirection(NativePointerU)))
+            && ((Rows[PressedRow].Kind != 5 && RowShow[PressedRow] == 0)
+                || PressedDirection == PointerPart(PressedRow, NativePointerU)))
         { PendingRow = PressedRow; PendingPage = Page; PendingDirection = PressedDirection; }
         PressedRow = -1;
     }
@@ -919,6 +1006,17 @@ function float HandValue(name Key)
         case 'WorldDropReturnPolicy': return (Hands != None ? Hands.WorldDropReturnPolicy : C.default.WorldDropReturnPolicy);
         case 'WorldDropReturnSeconds': return (Hands != None ? Hands.WorldDropReturnSeconds : C.default.WorldDropReturnSeconds);
         case 'bSupportHandCarry': return int(Hands != None ? Hands.bSupportHandCarry : C.default.bSupportHandCarry);
+        case 'bNoTwoGunEmptyEject': return int(Hands != None ? Hands.bNoTwoGunEmptyEject : C.default.bNoTwoGunEmptyEject);
+        case 'bFlickEject': return int(Hands != None ? Hands.bFlickEject : C.default.bFlickEject);
+        case 'bPouchSwapEject': return int(Hands != None ? Hands.bPouchSwapEject : C.default.bPouchSwapEject);
+        case 'bCrossHandEject': return int(Hands != None ? Hands.bCrossHandEject : C.default.bCrossHandEject);
+        case 'bGunStrikeEject': return int(Hands != None ? Hands.bGunStrikeEject : C.default.bGunStrikeEject);
+        case 'bChestStrikeEject': return int(Hands != None ? Hands.bChestStrikeEject : C.default.bChestStrikeEject);
+        case 'KnockReach': return class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.KnockReach : C.default.KnockReach, 10);
+        case 'KnockSpeed': return class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.KnockSpeed : C.default.KnockSpeed, 110);
+        case 'ChestZoneGlow': return FClamp(class'VRHandsBridge'.static.KnockValue(Hands != None ? Hands.ChestZoneGlow : C.default.ChestZoneGlow, 60), 10, 100);
+        case 'bHideMuzzleDot': return int(Hands != None ? Hands.bHideMuzzleDot : C.default.bHideMuzzleDot);
+        case 'bHideChestZone': return int(Hands != None ? Hands.bHideChestZone : C.default.bHideChestZone);
         case 'bDisableGravityPull': return int(Hands != None ? Hands.bDisableGravityPull : C.default.bDisableGravityPull);
         case 'bDisableSupportHandAim': return int(Hands != None ? Hands.bDisableSupportHandAim : C.default.bDisableSupportHandAim);
         case 'bLauncherTriggerOnly': return int(Hands != None ? Hands.bLauncherTriggerOnly : C.default.bLauncherTriggerOnly);
@@ -1020,6 +1118,50 @@ function SetHandValue(name Key, float Value)
         case 'bSupportHandCarry':
             if (Hands != None) Hands.bSupportHandCarry = Value != 0;
             else C.default.bSupportHandCarry = Value != 0;
+            break;
+        case 'bNoTwoGunEmptyEject':
+            if (Hands != None) Hands.bNoTwoGunEmptyEject = Value != 0;
+            else C.default.bNoTwoGunEmptyEject = Value != 0;
+            break;
+        case 'bFlickEject':
+            if (Hands != None) Hands.bFlickEject = Value != 0;
+            else C.default.bFlickEject = Value != 0;
+            break;
+        case 'bPouchSwapEject':
+            if (Hands != None) Hands.bPouchSwapEject = Value != 0;
+            else C.default.bPouchSwapEject = Value != 0;
+            break;
+        case 'bCrossHandEject':
+            if (Hands != None) Hands.bCrossHandEject = Value != 0;
+            else C.default.bCrossHandEject = Value != 0;
+            break;
+        case 'bGunStrikeEject':
+            if (Hands != None) Hands.bGunStrikeEject = Value != 0;
+            else C.default.bGunStrikeEject = Value != 0;
+            break;
+        case 'bChestStrikeEject':
+            if (Hands != None) Hands.bChestStrikeEject = Value != 0;
+            else C.default.bChestStrikeEject = Value != 0;
+            break;
+        case 'KnockReach':
+            if (Hands != None) Hands.KnockReach = FClamp(Value, 4, 20);
+            else C.default.KnockReach = FClamp(Value, 4, 20);
+            break;
+        case 'KnockSpeed':
+            if (Hands != None) Hands.KnockSpeed = FClamp(Value, 50, 300);
+            else C.default.KnockSpeed = FClamp(Value, 50, 300);
+            break;
+        case 'ChestZoneGlow':
+            if (Hands != None) Hands.ChestZoneGlow = FClamp(Value, 10, 100);
+            else C.default.ChestZoneGlow = FClamp(Value, 10, 100);
+            break;
+        case 'bHideMuzzleDot':
+            if (Hands != None) Hands.bHideMuzzleDot = Value != 0;
+            else C.default.bHideMuzzleDot = Value != 0;
+            break;
+        case 'bHideChestZone':
+            if (Hands != None) Hands.bHideChestZone = Value != 0;
+            else C.default.bHideChestZone = Value != 0;
             break;
         case 'bDisableGravityPull':
             if (Hands != None) Hands.bDisableGravityPull = Value != 0;
@@ -1222,6 +1364,7 @@ function AddRow(int Row, string Label, MenuAction Action, optional int Argument,
     Rows[Row].Kind = Kind;
     Rows[Row].Preference = Preference;
     RowSwatch[Row] = 0;
+    RowShow[Row] = 0;
 }
 
 // Pages whose rows depend on other settings stack only the rows that apply, so
@@ -1296,7 +1439,18 @@ function BuildMenuRows()
         AddRow(3, "GRAPHICS & HUD", MA_Page, PAGE_GRAPHICS);
         AddRow(4, "AUDIO", MA_Page, PAGE_AUDIO);
         AddRow(5, "VIEW CONTROLS", MA_Page, PAGE_CONTROLS);
+        AddRow(6, "RELOADING AND SLIDE", MA_Page, PAGE_RELOADING);
         AddBack(PAGE_ROOT);
+        break;
+    // Everything about reloading in one place: the reload switches, the ammo
+    // rules, the two-gun magazine drops and the knock and racking zones.
+    case PAGE_RELOADING:
+        AddRow(0, "RELOADS", MA_Page, PAGE_RELOAD_CUSTOMIZE);
+        if (HandValue('bInteractiveReloads') != 0) AddRow(1, "AMMO RULES", MA_Page, PAGE_AMMO);
+        else AddRow(1, "AMMO RULES SHOW WITH MANUAL OR REALISTIC RELOADS", MA_None, 0, 4);
+        AddRow(2, "TWO GUNS: DROPPING THE MAG", MA_Page, PAGE_AKIMBO_RELOAD);
+        AddRow(3, "KNOCK ZONES AND SLIDE RACKING", MA_Page, PAGE_KNOCK_ZONES);
+        AddBack(PAGE_SETTINGS);
         break;
     case PAGE_QUICK:
         AddRow(0, "DOMINANT HAND: " $ (HandValue('PreferredWeaponHand') == 0 ? "LEFT" : "RIGHT"), MA_DominantHand, 0, 1);
@@ -1369,14 +1523,11 @@ function BuildMenuRows()
         AddBack(PAGE_INTERACTION);
         break;
     case PAGE_HANDS_ADVANCED:
-        AddRow(0, "RELOADS", MA_Page, PAGE_RELOAD_CUSTOMIZE);
-        if (HandValue('bInteractiveReloads') != 0) AddRow(1, "AMMO RULES", MA_Page, PAGE_AMMO);
-        else AddRow(1, "AMMO RULES SHOW WITH MANUAL OR REALISTIC RELOADS", MA_None, 0, 4);
-        AddRow(2, "GRIP", MA_Page, PAGE_GRIP);
-        AddRow(3, "AIM & BULLET PATH", MA_Page, PAGE_AIM_ADVANCED);
-        AddRow(4, "PICKUPS & ZED GRABS", MA_Page, PAGE_DROPS);
-        AddRow(5, "MELEE", MA_Page, PAGE_MELEE);
-        AddRow(6, "GLOW COLORS & LASER", MA_Page, PAGE_GLOW_COLORS);
+        AddRow(0, "GRIP", MA_Page, PAGE_GRIP);
+        AddRow(1, "AIM & BULLET PATH", MA_Page, PAGE_AIM_ADVANCED);
+        AddRow(2, "PICKUPS & ZED GRABS", MA_Page, PAGE_DROPS);
+        AddRow(3, "MELEE", MA_Page, PAGE_MELEE);
+        AddRow(4, "GLOW COLORS & LASER", MA_Page, PAGE_GLOW_COLORS);
         AddRow(8, "RESET HANDS & WEAPONS", MA_ResetCategory, PAGE_INTERACTION, 3);
         AddBack(PAGE_INTERACTION);
         break;
@@ -1422,6 +1573,44 @@ function BuildMenuRows()
         AddRow(7, (HandValue('bZedGrabEnabled') != 0) ? "GRIP NEAR A ZED: GRAB / THROW" : "ZED GRAB AND THROW IS UNAVAILABLE OR OFF", MA_None, 0, 4);
         AddBack(PAGE_CONTROLS);
         break;
+    case PAGE_AKIMBO_RELOAD:
+        // A gun in each hand: the hand on the movement stick has no thumb for
+        // X / A. Each way to drop its magazine can be switched separately.
+        AddRow(0, "EMPTY TRIGGER DROPS THE MAG: " $ (HandValue('bNoTwoGunEmptyEject') != 0 ? "OFF" : "ON"),
+            MA_HandToggle, 0, 1, 'bNoTwoGunEmptyEject');
+        AddRow(1, "SNAP THE MUZZLE DOWN TO DROP IT: " $ OnOff('bFlickEject'), MA_HandToggle, 0, 1, 'bFlickEject');
+        AddRow(2, "GUN TO ITS POUCH SWAPS THE MAG: " $ OnOff('bPouchSwapEject'), MA_HandToggle, 0, 1, 'bPouchSwapEject');
+        AddRow(3, "GUNS TOUCHING, X / A RELOADS THE OTHER: " $ OnOff('bCrossHandEject'), MA_HandToggle, 0, 1, 'bCrossHandEject');
+        AddRow(4, "KNOCK IT WITH THE OTHER GUN: " $ OnOff('bGunStrikeEject'), MA_HandToggle, 0, 1, 'bGunStrikeEject');
+        AddRow(5, "KNOCK IT ON YOUR CHEST: " $ OnOff('bChestStrikeEject'), MA_HandToggle, 0, 1, 'bChestStrikeEject');
+        // "?" at the right end of each knock row plays it on your own hands
+        // with demo guns (row 4: the slide knock and the revolver's muzzle
+        // knock in turn), whatever the hands hold.
+        if (KnockShowAvailable()) { RowShow[4] = 4; RowShow[5] = 5; }
+        if (RowShow[4] == 0) AddRow(7, "SHOW IN A MATCH", MA_None, 0, 4);
+        else AddRow(7, "? SHOWS IT ON YOUR HANDS, Y / B STOPS", MA_None, 0, 4);
+        AddRow(6, "KNOCK ZONES AND SLIDE RACKING", MA_Page, PAGE_KNOCK_ZONES);
+        AddRow(8, "ONLY WITH A GUN IN EACH HAND", MA_None, 0, 4);
+        AddBack(PAGE_RELOADING);
+        break;
+    case PAGE_KNOCK_ZONES:
+        // Knock tuning, shared by both knocks: how close and how fast. One
+        // chest zone, shared by both guns, takes the chest knock; placing it
+        // sets its height, depth and size. The slide racks on either hip's
+        // fixed, unseen face, the chest (once the magazine is in) or the
+        // other gun or a free palm, which has its own reach.
+        AddRow(0, "KNOCK REACH: " $ int(HandValue('KnockReach')), MA_FadeTime, 100, 5, 'KnockReach');
+        AddRow(1, "KNOCK SPEED: " $ int(HandValue('KnockSpeed')), MA_FadeTime, 1000, 5, 'KnockSpeed');
+        AddRow(2, "REVOLVER MUZZLE DOT: " $ (HandValue('bHideMuzzleDot') != 0 ? "OFF" : "ON"),
+            MA_HandToggle, 0, 1, 'bHideMuzzleDot');
+        AddRow(3, "PLACE THE CHEST ZONE", MA_ChestZonePlace);
+        AddRow(4, "PALM ON THE CHEST, STICK SIZES, TRIGGER SAVES", MA_None, 0, 4);
+        AddRow(5, "SHOW THE CHEST ZONE IN GAME: " $ (HandValue('bHideChestZone') != 0 ? "OFF" : "ON"),
+            MA_HandToggle, 0, 1, 'bHideChestZone');
+        AddRow(6, "CHEST ZONE GLOW: " $ int(HandValue('ChestZoneGlow') + 0.5) $ "%", MA_FadeTime, 1000, 5, 'ChestZoneGlow');
+        AddRow(7, "THE SLIDE ALSO RACKS ON EITHER HIP", MA_None, 0, 4);
+        AddBack(PAGE_RELOADING);
+        break;
     case PAGE_DROPS:
         NextRow = 0;
         AddNext("AUTO-RETURN DROPPED GUNS: " $ (HandValue('WorldDropReturnPolicy') == 0 ? "ON" : "OFF"), MA_AutoReturn, 0, 1);
@@ -1466,7 +1655,7 @@ function BuildMenuRows()
         }
         else AddNext("BUTTON: X / A RELOADS; THE GUN CYCLES ITSELF", MA_None, 0, 4);
         AddRow(8, "RESET RELOADS", MA_ResetCategory, PAGE_RELOAD_CUSTOMIZE, 3);
-        AddBack(PAGE_HANDS_ADVANCED);
+        AddBack(PAGE_RELOADING);
         break;
     case PAGE_AMMO:
         AddRow(0, "AMMO RULES: " $ AmmoPresetLabel(), MA_AmmoPreset, 0, 1);
@@ -1477,7 +1666,7 @@ function BuildMenuRows()
 
         AddRow(6, "STANDARD: A DROPPED MAG'S ROUNDS GO BACK TO YOUR AMMO", MA_None, 0, 4);
         AddRow(7, "REALISTIC: +1 CHAMBERED; PICK UP A DROPPED MAG TO GET ITS ROUNDS", MA_None, 0, 4);
-        AddBack(PAGE_HANDS_ADVANCED);
+        AddBack(PAGE_RELOADING);
         break;
     case PAGE_HUD:
         AddRow(0, "WATCH: " $ OnOff('bWristwatchHUD'), MA_HandToggle, 0, 1, 'bWristwatchHUD');
@@ -2470,6 +2659,7 @@ function ActivateRow(int Row)
     local int Index;
     if (!LocalContext() || Row < 0 || Row >= ROW_COUNT) return;
     Selected = Rows[Row];
+    if (RowShow[Row] != 0 && PendingDirection == 2) { StartKnockTutorial(RowShow[Row]); return; }
     if (Selected.Kind == 5)
     {
         if (PendingDirection != -1 && PendingDirection != 1) return;
@@ -2566,6 +2756,12 @@ function ActivateRow(int Row)
         SetHandValue('WorldDropReturnSeconds', FClamp(HandValue('WorldDropReturnSeconds') + Selected.Argument, 1, 300));
         return;
     case MA_HandToggle: SetHandValue(Selected.Preference, 1 - HandValue(Selected.Preference)); return;
+    case MA_ChestZonePlace:
+        if (!CalibrationAvailable() || Hands.HandInventory == None || Hands.HandInventory.Input == None) return;
+        // Close first: the placement runs on the live hands, unpaused.
+        ToggleMenu();
+        Hands.HandInventory.Input.BeginChestPlacement(MenuHand);
+        return;
     case MA_AimAssist:
         class'VRWeaponAssistSettings'.static.CycleAimAssist();
         if (WeaponAssist != None) WeaponAssist.Update(PC);
@@ -2701,7 +2897,8 @@ function string PageTitle()
     {
         case PAGE_COMFORT_ADVANCED: return "CUSTOMIZE COMFORT";
         case PAGE_HANDS_ADVANCED: return "CUSTOMIZE HANDS & WEAPONS";
-        case PAGE_RELOAD_CUSTOMIZE: return "CUSTOMIZE / RELOADS";
+        case PAGE_RELOAD_CUSTOMIZE: return "RELOADING / RELOADS";
+        case PAGE_RELOADING: return "RELOADING AND SLIDE";
         case PAGE_AIM_ADVANCED: return "CUSTOMIZE / AIM";
         case PAGE_GRIP: return "CUSTOMIZE / GRIP";
         case PAGE_MELEE: return "CUSTOMIZE / MELEE";
@@ -2711,6 +2908,8 @@ function string PageTitle()
         case PAGE_GLOW_COLOR: return "GLOW COLOR / " $ class'VRInteractionColours'.static.RoleLabel(GlowRole);
         case PAGE_CONTROLS: return "YOUR CONTROLS";
         case PAGE_CONTROLS_MORE: return "CONTROLS / BUTTON ACTIONS";
+        case PAGE_AKIMBO_RELOAD: return "RELOADING / TWO GUNS";
+        case PAGE_KNOCK_ZONES: return "RELOADING / KNOCK ZONES";
         case PAGE_SHADOW_TUNING: return "GRAPHICS / SHADOW TUNING";
         case PAGE_GORE_PHYSICS: return "GORE & BODIES / CORPSE PHYSICS";
         case PAGE_GORE_LIFETIMES: return "GORE & BODIES / EFFECT LIFETIMES";
@@ -2738,7 +2937,7 @@ function string PageTitle()
         case PAGE_LIGHTING: return "LIGHTING & SHADOWS";
 
         case PAGE_DROPS: return "CUSTOMIZE / PICKUPS & ZED GRABS";
-        case PAGE_AMMO: return "CUSTOMIZE / AMMO RULES";
+        case PAGE_AMMO: return "RELOADING / AMMO RULES";
         case PAGE_MATCH: return (PC != None && PC.WorldInfo.NetMode == NM_Client) ? "LEAVE MATCH / SOLO" : "SOLO MATCH";
         case PAGE_MAPS: return "CHOOSE SOLO MAP";
         case PAGE_QUIT: return "QUIT GAME";
@@ -2952,7 +3151,8 @@ function Draw(Canvas C)
                 if (Direction > 0) C.SetDrawColor(90, 200, 255, 255); else C.SetDrawColor(240, 240, 240, 255);
                 C.SetPos(C.ClipX * 0.81, TextY); DrawFitText(C, "[ + ]", S, C.ClipX * 0.09);
             }
-            else DrawRightText(C, Value, S, X + Width - Inset, TextY, Width * 0.40);
+            else DrawRightText(C, Value, S, RowShow[Row] != 0 ? C.ClipX * SHOW_LEFT - Inset * 0.5 : X + Width - Inset,
+                TextY, Width * 0.40);
         }
         else if (bHover && (Kind == 0 || Kind == 3))
         {
@@ -2961,6 +3161,7 @@ function Draw(Canvas C)
         }
         if (RowSwatch[Row] != 0)
             DrawSwatch(C, RowSwatch[Row], Kind == 5 ? X + Width * 0.24 : X + Width - 3 * Inset - Width * 0.14, Y + RowH * 0.18, Width * 0.14, RowH * 0.64);
+        if (RowShow[Row] != 0) DrawShowButton(C, Row, Y, RowH, TextY, S, bHover);
     }
     C.SetDrawColor(175, 185, 195, 255);
     if (Page == PAGE_AIM_ADVANCED && HoverRow >= 0 && HoverRow < ROW_COUNT
@@ -2988,6 +3189,24 @@ function DrawSwatch(Canvas C, int Swatch, float Left, float Top, float W, float 
         : class'VRInteractionColours'.static.Fallback(-Swatch - 1);
     C.SetDrawColor(200, 200, 204, 255); C.SetPos(Left - 1, Top - 1); C.DrawRect(W + 2, H + 2);
     C.SetDrawColor(Tint.R, Tint.G, Tint.B, 255); C.SetPos(Left, Top); C.DrawRect(W, H);
+}
+
+// The "?" tile at a knock row's right end; lit while pointed at.
+function DrawShowButton(Canvas C, int Row, float Y, float RowH, float TextY, float S, bool bHover)
+{
+    local float L, W;
+    local bool bLit;
+    L = C.ClipX * SHOW_LEFT; W = C.ClipX * RowRight() - L;
+    bLit = bHover && PointerPart(Row, NativePointerU) == 2;
+    if (bLit && Row == PressedRow) C.SetDrawColor(40, 120, 160, 255);
+    else if (bLit) C.SetDrawColor(30, 92, 124, 255);
+    else C.SetDrawColor(34, 46, 56, 255);
+    C.SetPos(L, Y + RowH * 0.1); C.DrawRect(W, RowH * 0.8);
+    C.SetDrawColor(90, 200, 255, 255);
+    C.SetPos(L, Y + RowH * 0.1); C.DrawRect(FMax(1, C.ClipX * 0.002), RowH * 0.8);
+    if (bLit) C.SetDrawColor(255, 255, 255, 255);
+    else C.SetDrawColor(150, 214, 245, 255);
+    DrawRightText(C, "?", S, L + W * 0.64, TextY, W * 0.8);
 }
 
 function DrawFitText(Canvas C, string Value, float Scale, float Width)

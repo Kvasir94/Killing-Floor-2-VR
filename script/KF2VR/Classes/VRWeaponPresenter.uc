@@ -900,6 +900,7 @@ simulated function vector PrimaryGripWorld()
 
 simulated function PlaceWeapon()
 {
+    local bool bTutorialHidden;
     bCarryVisualReady = false;
     // Loss of the Glock controller must not move or hide a still-tracked
     // independent shield. Keep the actor/stock action untouched and update
@@ -913,7 +914,8 @@ simulated function PlaceWeapon()
         && ActiveWeapon.MySkelMesh!=None && ActiveWeapon.MySkelMesh.bAttached)
     {
         Suspend();
-        ActiveWeapon.SetHidden(false); ActiveWeapon.MySkelMesh.SetHidden(false);
+        bTutorialHidden = TutorialHidesHands();
+        ActiveWeapon.SetHidden(bTutorialHidden); ActiveWeapon.MySkelMesh.SetHidden(bTutorialHidden);
         class'VRBoneVisibility'.static.SetVisible(ActiveWeapon.MySkelMesh,'RW_Weapon',false);
         RiotShield.Update(self,ActiveWeapon,PresentedItem.SupportHand);
         class'VRBoneVisibility'.static.SetVisible(ActiveWeapon.MySkelMesh,'LW_Weapon',
@@ -937,9 +939,12 @@ simulated function PlaceWeapon()
         // borrow a cached orientation from the hidden item it replaced.
         bReadyPoseSettling = true;
     }
-    ActiveWeapon.SetHidden(false);
-    ActiveWeapon.MySkelMesh.SetHidden(false);
-    HandFillLight.SetEnabled(true);
+    // The menu's knock tutorial hides the held item for its show; placement
+    // still runs so aim, fire origin and readiness stay current.
+    bTutorialHidden = TutorialHidesHands();
+    ActiveWeapon.SetHidden(bTutorialHidden);
+    ActiveWeapon.MySkelMesh.SetHidden(bTutorialHidden);
+    HandFillLight.SetEnabled(!bTutorialHidden);
     RefreshGripIdentity();
     EnsurePhysicalCombat();
     if (class'VRShellEjectSpace'.static.Template(ActiveWeapon) != WorldShellSystem)

@@ -1164,6 +1164,13 @@ function Tick()
         // The load goes in only at the hip loader's finite volume.
         HipLoader(At, Q);
         Target = bMagazine ? Gun.MySkelMesh.GetBoneLocation(LoadedBone) : SeatTarget(Q);
+        // A chest knock started this reload: should the gun already be at the
+        // loader, the new load goes in only once it has left the seat and come back.
+        if (Owner.InputOwner.KnockSeatHold[GunHand] != 0)
+        {
+            if (AtHipSeat(Target, At)) return;
+            Owner.InputOwner.KnockSeatHold[GunHand] = 0;
+        }
         if (AtHipSeat(Target, At) && RejoinReload())
         {
             Audit = Bridge.ReloadAuditTransition("KF2VR.VRCylinderSession.Tick", "before", Gun, "recover", "Unknown", "0");
@@ -1172,7 +1179,7 @@ function Tick()
                 "boundary=seat-contact hand=" $ GunHand @ "hip=" $ AtHipSeat(Target, At));
             Loader.SetHidden(true);
             ShowRounds(true);
-            Owner.Pulse(1 << GunHand, 0.7, 0.04);
+            class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 1 << GunHand);
             bContactArmed = false; bDragging = false; FlickTime = 0; FlickAngle = 0;
             if (bMagazine)
             {

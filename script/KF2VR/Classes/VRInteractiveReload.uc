@@ -68,6 +68,9 @@ var float PendingHipUntil[2];
 // The busy off hand's session claim was already released (see CancelSessionHand).
 var bool bOffHandWithdrawn;
 var float RackRefusedLogTime;
+// One rack-refused line per owed rack: the gun-holding hand's grip near an
+// owed body rack refused every half second (137 lines in one session).
+var bool bRackRefusedLogged;
 var VRBodyReloadAction BodyAction;
 var VRBeltShellPresentation BeltShells;
 var name CylinderInsertFrame;
@@ -953,6 +956,8 @@ function bool BodyFinishReady()
 function UpdateBodyFinish()
 {
     local int Result;
+    // The next owed rack may log its refusal again.
+    if (!RackAvailable()) bRackRefusedLogged = false;
     // A paid hip reload can outlive the other hand's carried item. Chest and
     // free-palm racking still work after that hand becomes free. An acquired
     // manual rack or carried insert retains exclusive action ownership.
@@ -1718,7 +1723,12 @@ function bool ClassicEmptyTrigger(KFWeapon W, int Mode)
 
 // EMPTY TRIGGER RELOADS (Kvasir94, 2026-10-22): one rule for every physical
 // family, chosen per player and by the reload presets.
-function bool EmptyTriggerReloads() { return Bridge != None && Bridge.bEmptyTriggerReloads; }
+// Two guns in hand: the empty trigger is the X/A press as well, since the hand
+// on the movement stick has no thumb free for it (unless switched off).
+function bool EmptyTriggerReloads()
+{
+    return Bridge != None && (Bridge.bEmptyTriggerReloads || (!Bridge.bNoTwoGunEmptyEject && InputOwner != None && InputOwner.BothHandsFirearms()));
+}
 
 // An empty trigger stock would convert into its automatic reload, on a gun
 // whose reload is physical. Paired members inherit their single gun's
@@ -5368,12 +5378,12 @@ function SampleCarryThrow(int Hand)
 }
 
 // A squeeze near an owed rack that does not take it names the refusing gate,
-// at most twice a second, so a rack that never acquires can be read off the log.
+// once per owed rack, so a rack that never acquires can be read off the log.
 function NoteRackRefused(int Hand, string Gate)
 {
-    if (Gun == None || Runtime == None || !RackAvailable() || !GripDown(Hand) || Now() - RackRefusedLogTime < 0.5
+    if (Gun == None || Runtime == None || !RackAvailable() || !GripDown(Hand) || bRackRefusedLogged
         || RackDistance(Bridge.Hands[Hand].Position, Bridge.PalmPosition(Hand), vect(0,0,0)) > RackReach() * 2) return;
-    RackRefusedLogTime = Now();
+    RackRefusedLogTime = Now(); bRackRefusedLogged = true;
     `log("KF2VR_INTERACTIVE_RELOAD phase=rack-refused weapon=" $ Gun.Class @ "hand=" $ Hand @ "gate=" $ Gate
         @ "primary=" $ Runtime.PrimaryHand @ "support=" $ Runtime.SupportHand @ "carry_primary=" $ Runtime.CarryPrimaryHand
         @ "distance=" $ RackDistance(Bridge.Hands[Hand].Position, Bridge.PalmPosition(Hand), vect(0,0,0))
@@ -5947,7 +5957,7 @@ function Seat()
     if (bLoadedBowCarry)
     {
         if (!StillValid() || !BowArrowSeated(self)) return;
-        Pulse(1 << OffHand(), 0.5, 0.1);
+        class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 1 << OffHand());
         Finish("bow-loaded-nocked");
         return;
     }
@@ -6071,9 +6081,14 @@ function Seat()
         if (LeverHold != 0) PauseStock();
         else ResumeStock();
     }
-    // AS2 VRReload InsertAmmo: 0.1 s at 0.5 in the inserting hand.
-    Pulse(1 << OffHand(), 0.5, 0.1);
-    Pulse(1 << GunHand, 0.35, 0.03);
+    // A magazine, clip or loader in: the Seated signature (two hard thumps)
+    // in both hands. A single shell or round: one hard click.
+    if ((BreakAction.Gun == Gun && !BreakAction.bClip) || (BreakAction.Gun != Gun && bShells))
+    {
+        Pulse(1 << OffHand(), 1.0, 0.05);
+        Pulse(1 << GunHand, 0.7, 0.04);
+    }
+    else class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 3);
     `log("KF2VR_INTERACTIVE_RELOAD phase=seat weapon=" $ Gun.Class @ "credits=" $ Credits
         @ "elapsed=" $ (Now() - SessionStart));
 }
@@ -6091,7 +6106,7 @@ function SeatBelt()
     Audio.EmitCue(3, RootLocation(BreakAction.BeltPath.ContactAt(1)));
     HandMode = 0;
     bGripWasDown = true;
-    Pulse(1 << OffHand(), 0.5, 0.1);
+    class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 3);
 }
 
 // A seated magazine is loaded: credit the stock reload's rounds now rather
@@ -6346,7 +6361,7 @@ function CockOpenBolt(optional bool bBodyAction)
     RackPull = RackTravel();
     SetRackPull(RackPull);
     HandMode = GripDown(OffHand()) ? 2 : 0;
-    if (!bBodyAction) class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.SlideRear, 3);
+    if (!bBodyAction) class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Ready, 3);
     if (bAwaitRack)
     {
         bAwaitRack = false;
@@ -6571,7 +6586,7 @@ function UpdateLever(int Hand, vector P, bool bGrip, bool bGripEdge)
         Audio.EmitCue(5, P);
         bRacked = true; bAwaitRack = false;
         if (ManualAction != None) ManualAction.ReloadCompleted(Gun);
-        Pulse(3, 1.0, 0.1);
+        class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Ready, 3);
         LeverHold = 0; CancelLeverGrip(true);
         ResumeStock();
     }
@@ -6716,6 +6731,7 @@ function Finish(string Reason)
     local VRReloadMeshPresentation P;
     local bool bAbortCylinder, bAutomaticHandoff;
     local KFWeap_PistolBase Revolver;
+    bRackRefusedLogged = false;
     bAutomaticHandoff = Reason == "automatic-handoff";
     if (!bAutomaticHandoff && class'VRCrossbowCocking'.static.Supported(Gun)
         && !bAmmoStepPaid && !bSeated && MagazineReloading(Gun))
@@ -7900,7 +7916,7 @@ function RecoveredMagazineSeated(VRWeaponRuntime SeatedRuntime, int Actual, int 
     bSeated = true; SeatedAt = Now(); HandMode = 2;
     bGuidedInsert = false; GuideProgress = 0; InsertGuide.Reset();
     Audio.EmitCue(3, SeatLocation());
-    Pulse(1 << Hand, 0.5, 0.1); Pulse(1 << GunHand, 0.35, 0.03);
+    class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 3);
     if (Actual > 0 && FinishAction != None && FinishAction.Gun == Gun && !FinishAction.bComplete)
     {
         // The external receipt paid the magazine. Persist its owed control

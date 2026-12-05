@@ -1031,7 +1031,7 @@ function Complete()
     AutomaticCompleted();
     PlayPhase(Stage);
     Owner.Pulse(1 << OffHand(), 0.7, 0.04);
-    if (W.AmmoCount[1] > AmmoAtBegin) Owner.Pulse(3, 1, 0.08);
+    if (W.AmmoCount[1] > AmmoAtBegin) class'VRMechanismHaptics'.static.Emit(Bridge, class'VRMechanismHaptics'.const.Seated, 3);
     Unbind();
 }
 
