@@ -929,6 +929,7 @@ function float HandValue(name Key)
         case 'bSupportHandCarry': return int(Hands != None ? Hands.bSupportHandCarry : C.default.bSupportHandCarry);
         case 'bBodySlotsEnabled': return int(Hands != None ? Hands.bBodySlotsEnabled : C.default.bBodySlotsEnabled);
         case 'bHolsterRestoreGun': return int(Hands != None ? Hands.bHolsterRestoreGun : C.default.bHolsterRestoreGun);
+        case 'bPickedPistolsTakeHolsters': return int(Hands != None ? Hands.bPickedPistolsTakeHolsters : C.default.bPickedPistolsTakeHolsters);
         case 'bPerHandPouches': return int(Hands != None ? Hands.bPerHandPouches : C.default.bPerHandPouches);
         case 'bSeparateAkimboPouches': return int(Hands != None ? Hands.bSeparateAkimboPouches : C.default.bSeparateAkimboPouches);
         case 'bNoSharedWheel': return int(Hands != None ? Hands.bNoSharedWheel : C.default.bNoSharedWheel);
@@ -1042,6 +1043,10 @@ function SetHandValue(name Key, float Value)
         case 'bHolsterRestoreGun':
             if (Hands != None) Hands.bHolsterRestoreGun = Value != 0;
             else C.default.bHolsterRestoreGun = Value != 0;
+            break;
+        case 'bPickedPistolsTakeHolsters':
+            if (Hands != None) Hands.bPickedPistolsTakeHolsters = Value != 0;
+            else C.default.bPickedPistolsTakeHolsters = Value != 0;
             break;
         case 'bPerHandPouches':
             if (Hands != None) Hands.bPerHandPouches = Value != 0;
@@ -1469,6 +1474,7 @@ function BuildMenuRows()
         AddRow(4, "HOLSTER RINGS", MA_Page, PAGE_RINGS);
         AddRow(5, "AFTER SYRINGE, KNIFE, GRENADE: " $ (HandValue('bHolsterRestoreGun') != 0 ? "GUN BACK TO HAND" : "GUN STAYS HOLSTERED"),
             MA_HandToggle, 0, 1, 'bHolsterRestoreGun');
+        AddRow(6, "PICKED PISTOLS TAKE HOLSTERS: " $ OnOff('bPickedPistolsTakeHolsters'), MA_HandToggle, 0, 1, 'bPickedPistolsTakeHolsters');
         AddRow(7, "B + A TOGETHER: " $ (HandValue('bNoSharedWheel') != 0 ? "OFF" : "ONE WHEEL FOR BOTH HANDS"),
             MA_HandToggle, 0, 1, 'bNoSharedWheel');
         AddRow(8, "RESET HOLSTERS & POUCHES", MA_HolsterReset, -1, 3);
@@ -2823,6 +2829,7 @@ function ActivateRow(int Row)
         if (Hands == None) return;
         Hands.HolsterRingColors.Length = 0; Hands.HolsterRingBrightness.Length = 0; Hands.HolsterRingSizes.Length = 0;
         Hands.HolsterRingModes.Length = 0; Hands.PouchMagazineSize = 0;
+        Hands.bPickedPistolsTakeHolsters = false;
         for (Index = 0; Index < 10; ++Index) Hands.SetHolsterFit(Index, vect(0,0,0), rot(0,0,0), 0, 0, true);
         // The chest grenade's own default (as RESET GRENADE ZONE in calibration).
         Hands.ChestGrenadeOffset = vect(10.5,9.5,6.0); Hands.bChestGrenadeCentered = true;

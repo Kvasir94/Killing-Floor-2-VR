@@ -19,6 +19,7 @@
   "bDisableSupportHandAim": "False",
   "bLauncherTriggerOnly": "False",
   "bBodySlotsEnabled": "False",
+  "bPickedPistolsTakeHolsters": "False",
   "ActiveControllerFitProfile": "Relaxed",
   "bZedGrabEnabled": "True",
   "ZedGrabSettingsRevision": "1",

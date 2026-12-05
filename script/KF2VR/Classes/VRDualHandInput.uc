@@ -278,6 +278,11 @@ function bool SelectorHoldsHand(int Hand)
     return IsSelectorOpen(Hand);
 }
 
+// The held syringe's trigger heals its owner with the palm this near this
+// point (VRBodySlots shows it as a ring while the syringe is held).
+function vector SelfHealPoint() { return Bridge.HeadPosition - vect(0,0,35); }
+function float SelfHealRadius() { return 32.0; }
+
 // A cleared native latch after tracking loss is not itself a release. The
 // bounds also reject NaN, infinities and negative/unavailable analog samples.
 function bool ToggleGripForHand(int Hand)
@@ -1737,7 +1742,7 @@ function UpdateHand(int Hand, float DeltaTime)
             InputState[Hand].bSecondaryAction = true;
         }
         else if (W.IsA('KFWeap_Healer_Syringe')
-            && VSize(Bridge.PalmPosition(Hand) - (Bridge.HeadPosition - vect(0,0,35))) < 32)
+            && VSize(Bridge.PalmPosition(Hand) - SelfHealPoint()) < SelfHealRadius())
             FireMode[Hand] = 1;
         if (InputState[Hand].bParrying) { W.StopFire(1); InputState[Hand].bParrying = false; }
         // The stock reload must end before its one magazine-out chamber shot.

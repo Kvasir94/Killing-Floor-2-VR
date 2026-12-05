@@ -536,6 +536,7 @@ function bool CommitSelection()
     local KFWeapon W;
     local VRWeaponPair Pair;
     local int Index;
+    InputOwner.Inventory.SelectorDrawAt = WorldInfo.RealTimeSeconds;
     if (HoverHand < 0 || HoverRow < 0) return true;
     if (MenuPage != 0) return InputOwner.Bridge.CalibrationPanel.Activate(self, HoverHand, HoverRow);
     if (bUtilities)

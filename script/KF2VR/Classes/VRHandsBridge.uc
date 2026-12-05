@@ -601,6 +601,8 @@ var config array<float> HolsterFitScales;
 // After the syringe or knife goes back to its slot (or a grenade is thrown),
 // hand back the gun that was put away to take it. Off: it stays holstered.
 var config bool bHolsterRestoreGun;
+// A one-handed gun a selector draws into a hand becomes that hand's hip item.
+var config bool bPickedPistolsTakeHolsters;
 // Off: one shared ammo pouch unless a pistol is in each hand (AmmoPouchPosition).
 // On: the old per-hand hip pouches always.
 var config bool bPerHandPouches;
@@ -1682,6 +1684,7 @@ simulated function CopyPreferencesTo(class<VRHandsBridge> To)
     To.default.HolsterFitOffsets = HolsterFitOffsets; To.default.HolsterFitRotations = HolsterFitRotations;
     To.default.HolsterFitAnchors = HolsterFitAnchors; To.default.HolsterFitScales = HolsterFitScales;
     To.default.bHolsterRestoreGun = bHolsterRestoreGun;
+    To.default.bPickedPistolsTakeHolsters = bPickedPistolsTakeHolsters;
     To.default.AmmoPouchAdjustment = AmmoPouchAdjustment; To.default.SelectorFavorites = SelectorFavorites;
     To.default.bControllerRelativeMovement = bControllerRelativeMovement;
     To.default.MovementHand = MovementHand; To.default.PreferredWeaponHand = PreferredWeaponHand;
@@ -1797,6 +1800,7 @@ static function CopyDefaultPreferencesTo(class<VRHandsBridge> To)
     To.default.HolsterFitAnchors = default.HolsterFitAnchors;
     To.default.HolsterFitScales = default.HolsterFitScales;
     To.default.bHolsterRestoreGun = default.bHolsterRestoreGun;
+    To.default.bPickedPistolsTakeHolsters = default.bPickedPistolsTakeHolsters;
     To.default.bPerHandPouches = default.bPerHandPouches; To.default.HolsterRingColors = default.HolsterRingColors;
     To.default.bSeparateAkimboPouches = default.bSeparateAkimboPouches;
     To.default.HolsterRingBrightness = default.HolsterRingBrightness; To.default.HolsterRingSizes = default.HolsterRingSizes;

@@ -159,6 +159,13 @@ var class<KFWeapon> HipFamily[2];
 // it is taken out, leaves the inventory, or the trader rebuilds the loadout.
 var KFWeapon ManualHip[2];
 var float ManualHipAt[2];
+// 1 once the hand-placed gun has been seen out of every hand (stowed): only
+// then does a hand holding it again count as taking it out.
+var int ManualHipOut[2];
+// PICKED PISTOLS TAKE HOLSTERS: a selector-picked one-handed gun waiting to
+// be owned in the snapshot (a fresh pair member is not yet) to take its hip.
+var KFWeapon PickedClaim[2];
+var float PickedClaimUntil[2];
 var bool bWasFrozen;
 // The ring pose and colour last given (ShowRing).
 var vector RingAt[2];
@@ -330,7 +337,7 @@ function UpdateSnapshot()
     // pair's members vanish there and its stock dual comes back a moment later.
     if (Frozen())
     {
-        if (TraderOpen()) { ManualHip[0] = None; ManualHip[1] = None; }
+        if (TraderOpen()) { ManualHip[0] = None; ManualHip[1] = None; PickedClaim[0] = None; PickedClaim[1] = None; }
         if (!bWasFrozen) `log("KF2VR holsters: slots frozen (trader or pair conversion)",,'KF2VR');
         bWasFrozen = true;
         return;
@@ -889,12 +896,16 @@ function Update(float DeltaTime)
         if (Hover[H] >= 0 && OldHover != Hover[H]) Inventory.Pulse(H);
     }
     for (H = 0; H < 2; ++H) { WatchItemGrip(H); UpdateTemp(H); UpdateGrenadeRestore(H); UpdateHoverRing(H); WatchStowRelease(H); }
+    UpdatePickedClaims();
     // A hand-stowed gun taken out again lets its hip go back to the default.
     for (I = 0; I < 2; ++I)
-        if (ManualHip[I] != None && Now() > ManualHipAt[I] + 1.0
-            && ((Inventory.Registry.GetPrimary(0) != None && Inventory.Registry.GetPrimary(0).Item == ManualHip[I])
-                || (Inventory.Registry.GetPrimary(1) != None && Inventory.Registry.GetPrimary(1).Item == ManualHip[I])))
-            ManualHip[I] = None;
+    {
+        if (ManualHip[I] == None) continue;
+        if ((Inventory.Registry.GetPrimary(0) != None && Inventory.Registry.GetPrimary(0).Item == ManualHip[I])
+            || (Inventory.Registry.GetPrimary(1) != None && Inventory.Registry.GetPrimary(1).Item == ManualHip[I]))
+        { if (ManualHipOut[I] != 0) ManualHip[I] = None; }
+        else ManualHipOut[I] = 1;
+    }
     // A forearm slot's model is posed in PlaceLate, after this frame's hands.
     for (I = 0; I < SLOTS; ++I) if (Anchor(I) == ANCHOR_BODY) UpdateSlotVisual(I);
     if (Placing()) UpdatePlaceVisuals();
@@ -1103,6 +1114,7 @@ function UpdateHoverRing(int H)
     local int I, G;
     local float Reach;
     local VRChestGrenade Chest;
+    local VRWeaponRuntime R;
     // Placing: the slot's own ring rides the hand that places it, as it will
     // show in play (even when switched off), so its reach reads at a glance.
     // The pouches have no ring; their magazine stand-in shows them.
@@ -1137,6 +1149,17 @@ function UpdateHoverRing(int H)
     {
         ShowRing(H, Chest.SlotGrabPosition(), Chest.ChestGrabRadius() * 0.55 * Bridge.RingSize(4) / 100.0,
             Bridge.RingColor(4), Bridge.RingBrightness(4));
+        return;
+    }
+    // A held syringe: where its trigger heals you, in the syringe slot's ring
+    // style, at full brightness once the palm is in reach.
+    R = Inventory.Registry.GetPrimary(H);
+    if (I < 0 && R != None && R.Item != None && R.Item.IsA('KFWeap_Healer_Syringe'))
+    {
+        G = RingGroup(SYRINGE_SLOT);
+        Reach = Inventory.Input.SelfHealRadius();
+        ShowRing(H, Inventory.Input.SelfHealPoint(), Reach * 0.55 * Bridge.RingSize(G) / 100.0, Bridge.RingColor(G),
+            VSize(Bridge.PalmPosition(H) - Inventory.Input.SelfHealPoint()) < Reach ? 100 : Bridge.RingBrightness(G));
         return;
     }
     HideRing(H);
@@ -1254,6 +1277,37 @@ function int ActiveSlot(int Hand)
     return -1;
 }
 
+// PICKED PISTOLS TAKE HOLSTERS: a one-handed gun a selector drew into Hand
+// becomes that hand's hip item (left hand the left hip), as if stowed there
+// by hand (ManualHip), so a grenade throw or heal puts it back there.
+function ClaimPicked(int Hand, KFWeapon W)
+{
+    if (!Bridge.bPickedPistolsTakeHolsters || Hand < 0 || Hand > 1 || W == None
+        || KFWeap_DualBase(W) != None || (SlotMask(W) & ((1 << 2) | (1 << 3))) == 0) return;
+    PickedClaim[Hand] = W; PickedClaimUntil[Hand] = Now() + 3.0;
+}
+
+function UpdatePickedClaims()
+{
+    local int H, I, Slot;
+    local KFWeapon W;
+    for (H = 0; H < 2; ++H)
+    {
+        W = PickedClaim[H];
+        if (W == None) continue;
+        if (Now() > PickedClaimUntil[H]) { PickedClaim[H] = None; continue; }
+        Slot = H == 0 ? 2 : 3;
+        if (!Compatible(Slot, W)) continue;
+        PickedClaim[H] = None;
+        for (I = 0; I < SLOTS; ++I) if (Items[I] == W) Items[I] = None;
+        Items[Slot] = W;
+        HipFamily[Slot - 2] = FamilyOf(W);
+        if (ManualHip[3 - Slot] == W) ManualHip[3 - Slot] = None;
+        ManualHip[Slot - 2] = W; ManualHipAt[Slot - 2] = Now(); ManualHipOut[Slot - 2] = 0;
+        bReassign = true;
+    }
+}
+
 // Puts a gun away into its holster; Items already maps every owned gun to the
 // slot it hangs in, so releasing the hand is the whole stow.
 function bool StowHeld(int Hand, int Slot)
@@ -1274,7 +1328,7 @@ function bool StowHeld(int Hand, int Slot)
     if (Slot == 2 || Slot == 3)
     {
         if (ManualHip[3 - Slot] == R.Item) ManualHip[3 - Slot] = None;
-        ManualHip[Slot - 2] = R.Item; ManualHipAt[Slot - 2] = Now();
+        ManualHip[Slot - 2] = R.Item; ManualHipAt[Slot - 2] = Now(); ManualHipOut[Slot - 2] = 0;
     }
     return Inventory.ReleaseHand(Hand);
 }
